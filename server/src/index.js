@@ -462,12 +462,13 @@ app.get("/api/bot/status", async (_req, res) => {
         riskPct: bot.CFG.riskPct,
         minProb: bot.CFG.minProb, profile: bot.CFG.profile, rr1: bot.CFG.rr1, stMult: bot.CFG.stMult,
         dailyLossLimitPct: bot.CFG.dailyLossLimitPct,
-        maxOpen: bot.CFG.maxOpen, maxSameDirPerHour: bot.CFG.maxSameDirPerHour, minAdx: bot.CFG.minAdx,
+        maxOpen: bot.CFG.maxOpen, maxSameDirPerHour: bot.CFG.maxSameDirPerHour, minAdx: bot.CFG.minAdx, entryMode: bot.CFG.entryMode, limitWaitBars: bot.CFG.limitWaitBars,
         maxNotionalPct: bot.CFG.maxNotionalPct,
         dryRun: bot.CFG.dryRun,
       },
       // fechamentos esperando o registro da corretora e o log da última rodada (diagnóstico)
       pendingCloses: (s.pendingCloses || []).map((p) => ({ symbol: p.symbol, tf: p.tf, since: p.since, tries: p.tries || 0, info: p.info || null, error: p.error || null })),
+      pendingOrders: Object.entries(s.keys || {}).filter(([, k]) => k.pending).map(([key, k]) => ({ key, side: k.pending.side, price: k.pending.price, stop: k.pending.stop, tp: k.pending.tp, placedAt: k.pending.placedAt, expiresAt: k.pending.expiresAt })),
       lastTick: s.lastTick || null,
     });
   } catch (e) {

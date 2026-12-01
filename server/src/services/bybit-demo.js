@@ -147,6 +147,48 @@ export async function placeMarketOrder({ symbol, side, qty }) {
   });
 }
 
+/**
+ * Ordem LIMITADA (taxa de maker quando fica no livro) com stop e alvo presos: viram o stop/alvo da
+ * posição assim que preenche. Se o preço já passou do limite, executa na hora a um preço igual ou melhor.
+ */
+export async function placeLimitOrder({ symbol, side, qty, price, stopLoss, takeProfit }) {
+  const res = await priv("POST", "/v5/order/create", {
+    category: "linear",
+    symbol,
+    side,
+    orderType: "Limit",
+    qty: String(qty),
+    price: String(price),
+    timeInForce: "GTC",
+    positionIdx: 0,
+    ...(stopLoss != null ? { stopLoss: String(stopLoss) } : {}),
+    ...(takeProfit != null ? { takeProfit: String(takeProfit), tpslMode: "Full" } : {}),
+  });
+  return { orderId: res.orderId };
+}
+
+/** Situação de uma ordem: { status, filledQty, avgPrice, updatedAt } (procura nas ativas e no histórico). */
+export async function getOrder({ symbol, orderId }) {
+  let res = await priv("GET", "/v5/order/realtime", { category: "linear", symbol, orderId });
+  let o = res.list?.[0];
+  if (!o) {
+    res = await priv("GET", "/v5/order/history", { category: "linear", symbol, orderId });
+    o = res.list?.[0];
+  }
+  if (!o) return null;
+  return { status: o.orderStatus, filledQty: Number(o.cumExecQty) || 0, avgPrice: Number(o.avgPrice) || null, updatedAt: Number(o.updatedTime) || null };
+}
+
+export async function cancelOrder({ symbol, orderId }) {
+  try {
+    return await priv("POST", "/v5/order/cancel", { category: "linear", symbol, orderId });
+  } catch (e) {
+    // 110001 = ordem não existe mais (já preenchida/cancelada) → a situação real vem do getOrder
+    if (!/110001|not exists|too late/i.test(e.message || "")) throw e;
+    return null;
+  }
+}
+
 export async function setTradingStop({ symbol, stopLoss, takeProfit }) {
   return priv("POST", "/v5/position/trading-stop", {
     category: "linear",

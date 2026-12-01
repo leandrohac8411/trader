@@ -131,6 +131,15 @@ export function runBacktest(candles, opts = {}) {
     skipLowAdx = null,
     // para a análise de lookahead: devolve a decisão de cada vela (sinal, score, stop, alvo, caos)
     collectSignals = false,
+    // entrada com ordem LIMITADA (taxa de maker): no sinal da vela i, deixa uma ordem em close[i] ∓ X·ATR por até
+    // N velas. Só conta como preenchida quando o preço PASSA do limite (tocar não garante a fila); se o alvo
+    // chegar antes, cancela. Na vela do preenchimento, o stop vale, mas o alvo e o empate não (ordem dentro da vela).
+    entryMode = "market",
+    limitOffsetAtr = 0,
+    limitWaitBars = 2,
+    makerFeePct = 0.02,
+    // alvo como ordem limitada (maker, sem slippage). O stop continua a mercado.
+    tpMaker = false,
     meta = {},
   } = opts;
 
@@ -209,14 +218,29 @@ export function runBacktest(candles, opts = {}) {
   }
 
   // ── passo 3: simulação de trade ────────────────────────────────────────────
-  const costPct = 2 * (feePct + slippagePct); // entrada + saída
+  const takerSide = feePct + slippagePct;
+  const limitEntry = entryMode === "limit";
   const trades = [];
   let pos = null;
+  let pending = null; // ordem limitada esperando preenchimento
   let lastExit = -Infinity;
+  let limitStats = { placed: 0, filled: 0, cancelledTp: 0, expired: 0 };
 
   for (let i = warmup; i < n - 1; i++) {
     const ev = evAll[i];
     const prev = evAll[i - 1];
+
+    if (pending && !pos) {
+      const p = pending;
+      const tpHit = p.dir === 1 ? high[i] >= p.tp1 : low[i] <= p.tp1;
+      const through = p.dir === 1 ? low[i] < p.limit : high[i] > p.limit;
+      if (tpHit) { pending = null; lastExit = i; limitStats.cancelledTp++; }
+      else if (through) {
+        pending = null;
+        limitStats.filled++;
+        pos = { ...p.pos, entryIdx: i, entry: p.limit, risk: Math.abs(p.limit - p.pos.stop), fillBar: i };
+      } else if (i - p.idx >= limitWaitBars) { pending = null; lastExit = i; limitStats.expired++; }
+    }
 
     if (pos) {
       const j = i; // avalia a vela atual como candidata a saída
@@ -239,17 +263,20 @@ export function runBacktest(candles, opts = {}) {
       const reversed =
         exitOnReverse && ev && ev.signal !== "NEUTRAL" && ev.signal !== pos.signal;
 
+      const onFillBar = pos.fillBar === i;
       // excursão (em R)
       const favExc = pos.dir === 1 ? high[j] - pos.entry : pos.entry - low[j];
       const advExc = pos.dir === 1 ? pos.entry - low[j] : high[j] - pos.entry;
-      pos.mfe = Math.max(pos.mfe, favExc / pos.risk);
-      pos.mae = Math.max(pos.mae, advExc / pos.risk);
+      if (!onFillBar) pos.mfe = Math.max(pos.mfe, favExc / pos.risk);
+      pos.mae = Math.max(pos.mae, (onFillBar ? (hitStop ? pos.risk : 0) : advExc) / pos.risk);
 
       let exitPrice = null;
       let reason = null;
       if (hitStop) {
         exitPrice = pos.stop;
         reason = pos.stopReason || "stop";
+      } else if (onFillBar) {
+        // vela do preenchimento: não se sabe se o alvo veio depois da entrada
       } else if (singleTarget && hitTp1) {
         exitPrice = pos.tp1;
         reason = "tp1";
@@ -275,7 +302,7 @@ export function runBacktest(candles, opts = {}) {
         pos.beMoved = true;
         pos.stopReason = "be";
       }
-      if (exitPrice == null && tightenOnAdverseAtr && atrArr[j] > 0) {
+      if (exitPrice == null && !onFillBar && tightenOnAdverseAtr && atrArr[j] > 0) {
         const body = pos.dir * (close[j] - open[j]); // negativo = vela contra
         if (-body >= tightenOnAdverseAtr * atrArr[j]) {
           const tight = close[j] - pos.dir * 0.5 * atrArr[j];
@@ -290,6 +317,7 @@ export function runBacktest(candles, opts = {}) {
         const grossR = (pos.dir * (exitPrice - pos.entry)) / pos.risk;
         const grossPnlPct = pos.dir * (exitPrice / pos.entry - 1) * 100;
         const riskPct = (pos.risk / pos.entry) * 100;
+        const costPct = (pos.maker ? makerFeePct : takerSide) + (reason === "tp1" && tpMaker ? makerFeePct : takerSide);
         const netR = grossR - costPct / riskPct;
         const netPnlPct = grossPnlPct - costPct;
         trades.push({
@@ -320,6 +348,7 @@ export function runBacktest(candles, opts = {}) {
     const canReenter = i - lastExit >= reentryCooldown;
     if (
       !pos &&
+      !pending &&
       i > lastExit &&
       ev &&
       ev.signal !== "NEUTRAL" &&
@@ -330,10 +359,12 @@ export function runBacktest(candles, opts = {}) {
       !flat(i)
     ) {
       const dir = ev.signal === "LONG" ? 1 : -1;
-      const entry = open[i + 1];
+      const entry = limitEntry ? close[i] - dir * limitOffsetAtr * (atrArr[i] || 0) : open[i + 1];
       const risk = Math.abs(entry - ev.levels.stop);
-      if (risk > 1e-9 && (!maxStopPct || (risk / entry) * 100 <= maxStopPct)) {
-        pos = {
+      const sane = dir === 1 ? entry > ev.levels.stop && entry < ev.levels.tp1 : entry < ev.levels.stop && entry > ev.levels.tp1;
+      if (limitEntry && !sane) { /* limite fora da faixa stop/alvo: não arma */ }
+      else if (risk > 1e-9 && (!maxStopPct || (risk / entry) * 100 <= maxStopPct)) {
+        const np = {
           entryIdx: i + 1,
           signal: ev.signal,
           dir,
@@ -346,7 +377,10 @@ export function runBacktest(candles, opts = {}) {
           mae: 0,
           mfe: 0,
           probability: ev.probability,
+          maker: limitEntry,
         };
+        if (limitEntry) { pending = { idx: i, dir, limit: entry, tp1: ev.levels.tp1, pos: np }; limitStats.placed++; }
+        else pos = np;
       }
     }
   }
@@ -446,6 +480,7 @@ export function runBacktest(candles, opts = {}) {
         slippagePct,
         riskPerTradePct,
         warmup,
+        entry: { entryMode, limitOffsetAtr, limitWaitBars, makerFeePct, tpMaker, ...(limitEntry ? { limitStats } : {}) },
         exit: { exitOnReverse, breakevenAfterTp1, trailAtr, singleTarget, breakevenAtR, tightenOnAdverseAtr, maxStopPct },
         filters: { skipChop, fundingCrowd, skipLowAdx },
       },

@@ -402,3 +402,32 @@ test("scoreLine mostra o ADX e avisa quando o mercado está parado", async () =>
   assert.equal(scoreLine({ ...base, probability: 70, signal: "NEUTRAL", adx: 22.4 }).adx, 22);
   assert.equal(CFG.minAdx, 15);
 });
+
+test("pendingDecision: ordem limitada preenche, cancela quando o alvo vem antes, expira no prazo", async () => {
+  const { pendingDecision } = await import("../src/services/bot.js");
+  const H = 3_600_000;
+  const pending = { side: "Buy", price: 100, stop: 95, tp: 110, placedAt: 10 * H + 60_000, expiresAt: 12 * H };
+  const c = (k, high, low) => ({ ts: k * H, high, low });
+  const quiet = [c(9, 104, 99), c(10, 103, 100.5), c(11, 104, 101)];
+  assert.equal(pendingDecision({ pending, order: { status: "New", filledQty: 0 }, candles: quiet, tfMs: H, now: 11 * H }), "wait");
+  assert.equal(pendingDecision({ pending, order: { status: "Filled", filledQty: 1 }, candles: quiet, tfMs: H, now: 11 * H }), "filled");
+  assert.equal(pendingDecision({ pending, order: { status: "New", filledQty: 0 }, candles: quiet, tfMs: H, now: 12 * H }), "expire");
+  // alvo tocado DEPOIS de a ordem ir para o livro → cancela
+  assert.equal(pendingDecision({ pending, order: { status: "New", filledQty: 0 }, candles: [...quiet, c(11, 110.2, 103)], tfMs: H, now: 11 * H }), "cancel");
+  // alvo tocado numa vela que fechou antes da ordem não conta
+  assert.equal(pendingDecision({ pending, order: { status: "New", filledQty: 0 }, candles: [c(9, 111, 99), ...quiet.slice(1)], tfMs: H, now: 11 * H }), "wait");
+  // venda: alvo embaixo
+  const sell = { ...pending, side: "Sell", stop: 105, tp: 90 };
+  assert.equal(pendingDecision({ pending: sell, order: { status: "New" }, candles: [c(10, 101, 89.9)], tfMs: H, now: 11 * H }), "cancel");
+  // cancelada na corretora: sem nada preenchido some; com parte preenchida vira posição
+  assert.equal(pendingDecision({ pending, order: { status: "Cancelled", filledQty: 0 }, candles: quiet, tfMs: H, now: 11 * H }), "gone");
+  assert.equal(pendingDecision({ pending, order: { status: "Cancelled", filledQty: 0.5 }, candles: quiet, tfMs: H, now: 11 * H }), "filled");
+});
+
+test("adoptPositions não adota a posição que nasceu da nossa ordem limitada", async () => {
+  const { adoptPositions } = await import("../src/services/bot.js");
+  const state = { keys: { "ETHUSDT|60": { lastSignal: "LONG", open: null, pending: { orderId: "x", side: "Buy" } } } };
+  const adopted = adoptPositions({ state, positions: [{ symbol: "ETHUSDT", side: "Buy", size: 1, entry: 100, stopLoss: 95, takeProfit: 110 }], symbols: ["ETHUSDT"], timeframes: ["60"] });
+  assert.equal(adopted.length, 0);
+  assert.equal(state.keys["ETHUSDT|60"].open, null);
+});

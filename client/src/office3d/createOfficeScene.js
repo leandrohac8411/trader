@@ -217,6 +217,8 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
       if (item.kind !== 'event') continue;
       if (item.source === 'bot') {
         if (item.type === 'opened') say('trader', `Entrei em ${sym} (demo)`);
+        if (item.type === 'order_placed') say('trader', `Ordem limitada em ${sym}, esperando o preço`);
+        if (item.type === 'order_cancelled') say('trader', `${sym}: ordem não preencheu, cancelei`);
         if (item.type === 'closed') { say('trader', `Fechei ${sym}. Registrado.`); pending.push({ id: 'trader', kind: 'closed', sym }); }
         if (item.type === 'would_open') say('trader', `Entraria em ${sym} (dry-run)`);
         if (item.type === 'error') say('auditor', 'Erro no log do bot!');

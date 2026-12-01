@@ -112,3 +112,17 @@ test("lookahead: o filtro de funding usa só liquidações até o fechamento da 
   const known = funding.filter((f) => f.ts <= candles[i.i].ts + HOUR).slice(-3);
   assert.equal(i.funding, (known[0].rate + known[1].rate + known[2].rate) / 3);
 });
+
+test("lookahead: a entrada limitada (preenchimento e cancelamento) também não espia", () => {
+  const candles = makeCandles(6200, 11);
+  const htfFor = (seen) => alignHtfByClose(closedDays(seen), "60", "D");
+  const opts = { ...PARAMS, entryMode: "limit", limitWaitBars: 2, tpMaker: true };
+  const full = runBacktest(candles, { ...opts, htfCandles: htfFor(candles) });
+  assert.ok(full.tradeList.length > 30, `poucos trades (${full.tradeList.length})`);
+  for (const k of CUTS) {
+    const seen = candles.slice(0, k);
+    const cut = runBacktest(seen, { ...opts, htfCandles: htfFor(seen) });
+    const done = (l) => l.filter((t) => t.exitIdx < k - 2).map(sig);
+    assert.deepEqual(done(cut.tradeList), done(full.tradeList), `trades diferentes antes do corte em ${k}: a ordem limitada olhou o futuro`);
+  }
+});

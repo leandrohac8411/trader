@@ -256,3 +256,37 @@ test("skipLowAdx: não abre com o mercado parado (ADX baixo)", async () => {
   for (const t of skip.tradeList) assert.ok(adx[t.entryIdx - 1] >= thr, "toda entrada tem ADX >= limite no sinal");
   assert.equal(skip.meta.params.filters.skipLowAdx, thr);
 });
+
+test("entrada limitada: preenche no limite só quando o preço passa dele, paga maker e cancela se o alvo vem antes", () => {
+  const cs = series((i) => 100 + i * 0.5 + 10 * Math.sin(i / 7), 400);
+  const opts = { warmup: 60, minProbEntry: 0, singleTarget: true, rr1: 2, entryMode: "limit", limitWaitBars: 1 };
+  const lim = runBacktest(cs, opts);
+  const st = lim.meta.params.entry.limitStats;
+  assert.ok(st.filled > 0, JSON.stringify(st));
+  const left = st.placed - st.filled - st.cancelledTp - st.expired;
+  assert.ok(left === 0 || left === 1, `ordens sem destino: ${JSON.stringify(st)}`); // no máximo uma esperando no fim
+  const cost = (t) => t.grossR - t.netR;
+  for (const t of lim.tradeList) {
+    const bar = cs[t.entryIdx];
+    // com 1 vela de prazo, o limite é o fechamento da vela do sinal (a anterior) e a vela do preenchimento passou dele
+    assert.ok(Math.abs(cs[t.entryIdx - 1].close - t.entry) < 1e-6, `limite ${t.entry} ≠ fechamento ${cs[t.entryIdx - 1].close}`);
+    assert.ok(t.dir === "LONG" ? bar.low < t.entry : bar.high > t.entry, `vela ${t.entryIdx} não passou do limite`);
+    if (t.exitIdx === t.entryIdx) assert.notEqual(t.reason, "tp1"); // na vela do preenchimento só o stop vale
+    const riskPct = (Math.abs(t.entry - t.initStop) / t.entry) * 100;
+    assert.ok(Math.abs(cost(t) - (0.02 + 0.075) / riskPct) < 2e-3, `custo ${cost(t)}: maker na entrada + taker na saída`);
+  }
+  const wicks = cs.map((c) => ({ ...c, low: c.low - 1.5, high: c.high + 1.5 })); // pavios: o preço volta ao limite e segue
+  const tpm = runBacktest(wicks, { ...opts, tpMaker: true }).tradeList.filter((t) => t.reason === "tp1");
+  assert.ok(tpm.length > 0);
+  for (const t of tpm) assert.ok(Math.abs(cost(t) - 0.04 / ((Math.abs(t.entry - t.initStop) / t.entry) * 100)) < 2e-3, "alvo limitado: maker nos dois lados");
+});
+
+test("entrada limitada: o alvo antes do preenchimento cancela a ordem (nunca vira trade)", () => {
+  // sobe firme o tempo todo: o preço quase nunca volta ao fechamento anterior
+  const cs = series((i) => 100 * Math.pow(1.01, i), 300).map((c, i, a) => ({ ...c, low: Math.max(c.low, i ? a[i - 1].close * 1.0001 : c.low) }));
+  const lim = runBacktest(cs, { warmup: 60, minProbEntry: 0, singleTarget: true, rr1: 0.3, entryMode: "limit", limitWaitBars: 3 });
+  const st = lim.meta.params.entry.limitStats;
+  assert.equal(st.filled, 0, JSON.stringify(st));
+  assert.equal(lim.tradeList.length, 0);
+  assert.ok(st.cancelledTp + st.expired > 0);
+});

@@ -286,8 +286,8 @@ export function proposalsWithOutcome(events) {
     let outcome = null;
     if (e.type === 'approved') {
       const next = events.find(x => x.ts >= e.ts && x.ts - e.ts < 60_000 && x.symbol === e.symbol && String(x.tf) === String(e.tf)
-        && ['opened', 'would_open', 'error'].includes(x.type));
-      outcome = !next ? 'pending' : next.type === 'opened' ? 'opened' : next.type === 'would_open' ? 'dry-run' : 'failed';
+        && ['opened', 'order_placed', 'would_open', 'error'].includes(x.type));
+      outcome = !next ? 'pending' : next.type === 'opened' ? 'opened' : next.type === 'order_placed' ? 'placed' : next.type === 'would_open' ? 'dry-run' : 'failed';
     }
     return { ts: e.ts, decision: e.type, outcome, symbol: e.symbol, tf: e.tf, dir: e.dir || e.signal, probability: e.probability,
       riskPct: e.riskPct, notional: e.notional, riskUsd: e.riskUsd, reason: e.reason || null,
@@ -298,7 +298,7 @@ export function proposalsWithOutcome(events) {
 
 function describeBotEvent(e) {
   const prefix = [e.symbol, e.tf ? `${e.tf}m` : ''].filter(Boolean).join(' · ');
-  const labels = { opened:'Abertura demo registrada',adopted:'Posição já aberta na corretora adotada pelo bot',closed:'Fechamento registrado',would_open:'Entrada simulada em dry-run',
+  const labels = { opened:'Abertura demo registrada',adopted:'Posição já aberta na corretora adotada pelo bot',closed:'Fechamento registrado',would_open:'Entrada simulada em dry-run',order_placed:'Ordem limitada armada (esperando preencher)',order_cancelled:'Ordem limitada não preencheu e foi cancelada',
     stage:'Mudança de estágio',watching:'Monitoramento registrado',blocked:'Proposta barrada pelo Ricardo',approved:'Proposta aprovada pelo Ricardo',unreconciled:'Posição antiga sem fechamento na corretora (não contabilizada)',error:'Falha de execução' };
   // Deliberately omit arbitrary provider error strings from the event feed/LLM.
   // O motivo de bloqueio vem do checklist local (approval.js), não da corretora.

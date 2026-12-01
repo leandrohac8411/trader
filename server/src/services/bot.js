@@ -202,6 +202,12 @@ export const CFG = {
   // Mercado parado (testado em 26/11/2026): não entra com ADX(14) do 1h abaixo de X. Com a regra acima,
   // 3 anos: +184% contra +158%, queda 31% contra 36%. Cortes maiores (20, 25) tiram tendências no começo. 0 desliga.
   minAdx: Number(process.env.BOT_MIN_ADX ?? 15),
+  // Entrada com ordem LIMITADA no fechamento da vela do sinal (testado em 01/12/2026): paga taxa de maker
+  // (0,02%) em vez de taker + slippage (~0,075%). Fica no livro por N velas; se o alvo chegar antes, cancela.
+  // 3 anos, escolhido nos 2 primeiros: +0,143R contra +0,127R; último ano (prova): +0,037R contra +0,026R.
+  // Recuar o limite para "pegar preço melhor" PIORA: só preenche nos trades que vão contra. "market" volta ao antigo.
+  entryMode: process.env.BOT_ENTRY_MODE || "limit",
+  limitWaitBars: Number(process.env.BOT_LIMIT_WAIT_BARS ?? 1),
   // teto DURO do tamanho da posição, como fração da equity (evita posição gigante
   // quando o stop é apertado). Se o teto morde, o risco em $ fica menor que riskPct.
   maxNotionalPct: Number(process.env.BOT_MAX_NOTIONAL_PCT || 0.2),
@@ -278,6 +284,21 @@ export function liveRR({ live, stop, tp }) {
 // O backtest entra logo na vela seguinte, então só entra se ainda sobrar pelo menos 75% do alvo do perfil.
 export const MIN_LIVE_RR_SHARE = 0.75;
 
+/**
+ * O que fazer com a ordem limitada que espera: "filled" (virou posição), "cancel" (o alvo chegou antes),
+ * "expire" (passou o prazo), "gone" (cancelada na corretora sem preencher) ou "wait".
+ * `candles` inclui a vela em formação; só conta o que aconteceu depois de a ordem ir para o livro.
+ */
+export function pendingDecision({ pending, order, candles = [], tfMs, now = Date.now() }) {
+  if (order?.status === "Filled") return "filled";
+  if (order && ["Cancelled", "Rejected", "Deactivated"].includes(order.status)) return order.filledQty > 0 ? "filled" : "gone";
+  const long = pending.side === "Buy";
+  const tpTouched = candles.some((c) => Number(c.ts) + tfMs > pending.placedAt && (long ? Number(c.high) >= pending.tp : Number(c.low) <= pending.tp));
+  if (tpTouched) return "cancel";
+  if (now >= pending.expiresAt) return "expire";
+  return "wait";
+}
+
 export function cooldownMs(tf, candles = CFG.reentryCooldown) {
   return tfMinutes(tf) * candles * 60_000;
 }
@@ -334,7 +355,8 @@ export function adoptPositions({ state, positions, symbols, timeframes, now = Da
   for (const k of Object.values(state.keys || {})) {
     if (k.open?.adopted && !k.open.adoptedAt) Object.assign(k.open, { openedAt: now, adoptedAt: now });
   }
-  const tracked = new Set(Object.entries(state.keys || {}).filter(([, k]) => k.open).map(([key]) => key.split("|")[0]));
+  // ordem limitada esperando também conta: a posição que nasce dela é nossa, não "adotada"
+  const tracked = new Set(Object.entries(state.keys || {}).filter(([, k]) => k.open || k.pending).map(([key]) => key.split("|")[0]));
   const tf = timeframes.at(-1);
   const adopted = [];
   for (const p of positions) {
@@ -579,7 +601,7 @@ export async function tickOnce() {
       s.pendingCloses = still;
     }
     // conta posições REAIS na corretora, não só o que está no nosso estado
-    let openCount = Math.max(positions.length, Object.values(s.keys).filter((k) => k.open).length);
+    let openCount = Math.max(positions.length, Object.values(s.keys).filter((k) => k.open || k.pending).length);
     const scores = [];
     let opensThisTick = 0;
 
@@ -597,10 +619,11 @@ export async function tickOnce() {
         });
 
         let candles;
+        let raw = [];
         let livePrice = null;
         let htfCloses = null;
         try {
-          const raw = await getKlines({ symbol, interval: tf, limit: 300 });
+          raw = await getKlines({ symbol, interval: tf, limit: 300 });
           livePrice = Number(raw.at(-1)?.close);
           candles = closedCandles(raw, tf);
           try {
@@ -658,8 +681,51 @@ export async function tickOnce() {
         }
         ks.lastStage = a.stage;
 
+        // ordem limitada esperando: preencheu, o alvo chegou antes, ou passou o prazo?
+        let justFilled = false;
+        if (ks.pending) {
+          const pd = ks.pending;
+          const dirName = pd.side === "Buy" ? "LONG" : "SHORT";
+          try {
+            let order = await demo.getOrder({ symbol, orderId: pd.orderId });
+            let act = pendingDecision({ pending: pd, order, candles: raw, tfMs: tfMinutes(tf) * 60_000 });
+            if (act === "cancel" || act === "expire") {
+              await demo.cancelOrder({ symbol, orderId: pd.orderId });
+              order = await demo.getOrder({ symbol, orderId: pd.orderId });
+              if (order?.filledQty > 0) act = "filled"; // preencheu (toda ou parte) antes do cancelamento
+            }
+            if (act === "filled") {
+              const qty = order?.filledQty || pd.qty;
+              const entry = order?.avgPrice || pd.price;
+              if (qty < pd.qty) {
+                // preenchimento parcial: garante stop e alvo na posição que ficou
+                try { await demo.setTradingStop({ symbol, stopLoss: pd.stop, takeProfit: pd.tp }); } catch (e) { log.push(`${key}: stop/alvo do parcial falhou ${e.message}`); }
+              }
+              const riskUsd = qty * Math.abs(entry - pd.stop);
+              ks.open = { side: pd.side, qty, entry, stop: pd.stop, tp: pd.tp, riskUsd, prob: pd.prob, openedAt: order?.updatedAt || Date.now(), limit: true };
+              ks.pending = null;
+              justFilled = true;
+              appendEvent({ type: "opened", symbol, tf, dir: dirName, qty, entry, stop: pd.stop, tp: pd.tp, notional: Number((qty * entry).toFixed(0)),
+                riskUsd: Number(riskUsd.toFixed(2)), probability: pd.prob, limit: true, ...(qty < pd.qty ? { partial: true } : {}) });
+              log.push(`${key}: ordem limitada PREENCHEU ${pd.side} qty ${qty} @ ${entry}`);
+            } else if (act === "wait") {
+              log.push(`${key}: ordem limitada ${pd.side} @ ${pd.price} esperando (vale até ${new Date(pd.expiresAt).toISOString().slice(11, 16)} UTC)`);
+            } else {
+              const reason = act === "cancel" ? "o alvo chegou antes de a ordem preencher" : act === "expire" ? `não preencheu em ${CFG.limitWaitBars} vela(s)` : "ordem cancelada na corretora";
+              ks.pending = null;
+              ks.lastExitTs = Date.now();
+              openCount = Math.max(0, openCount - 1);
+              appendEvent({ type: "order_cancelled", symbol, tf, dir: dirName, price: pd.price, stop: pd.stop, tp: pd.tp, reason });
+              log.push(`${key}: ordem limitada cancelada — ${reason}`);
+            }
+          } catch (e) {
+            log.push(`${key}: erro ao acompanhar a ordem limitada ${e.message}`);
+          }
+        }
+
         // posição nossa aberta? checa se fechou na corretora
-        if (ks.open) {
+        // (a que acabou de preencher pode ainda não estar na lista de posições lida no começo da rodada)
+        if (ks.open && !justFilled) {
           const still = posBySymbol[symbol];
           const sameSide = still && still.side === (ks.open.side);
           if (!sameSide) {
@@ -706,8 +772,8 @@ export async function tickOnce() {
         const adxNow = CFG.minAdx > 0 ? adxSeries(candles).at(-1) : null;
         if (!manageOnly) {
           scores.push(scoreLine({ symbol, tf, probability: a.probability, signal, lean: a.lean, minProb: CFG.minProb, adx: adxNow, minAdx: CFG.minAdx,
-            open: ks.open ? (ks.open.side === "Buy" ? "LONG" : "SHORT") : null, paused,
-            fresh: !ks.open && isFreshSignal({ signal, lastSignal: ks.lastSignal, lastExitTs: ks.lastExitTs, cd: cooldownMs(tf) }) }));
+            open: ks.open ? (ks.open.side === "Buy" ? "LONG" : "SHORT") : ks.pending ? (ks.pending.side === "Buy" ? "LONG" : "SHORT") : null, paused,
+            fresh: !ks.open && !ks.pending && isFreshSignal({ signal, lastSignal: ks.lastSignal, lastExitTs: ks.lastExitTs, cd: cooldownMs(tf) }) }));
         }
         if (manageOnly) continue;
         if (paused) {
@@ -720,6 +786,7 @@ export async function tickOnce() {
         // já que nada fica de fato aberto — assim dá pra ver o bot decidindo ao longo do tempo)
         if (
           !ks.open &&
+          !ks.pending &&
           (signal === "LONG" || signal === "SHORT") &&
           a.levels.stop != null &&
           opensThisTick < CFG.maxOpensPerTick &&
@@ -730,7 +797,9 @@ export async function tickOnce() {
             cd: cooldownMs(tf),
           })
         ) {
-          const minRR = CFG.rr1 ? CFG.rr1 * MIN_LIVE_RR_SHARE : 0;
+          const limitMode = CFG.entryMode === "limit";
+          // limitada: a ordem fica no fechamento do sinal (R:R cheio); só não arma se o preço já saiu da faixa stop/alvo
+          const minRR = limitMode ? 0 : CFG.rr1 ? CFG.rr1 * MIN_LIVE_RR_SHARE : 0;
           if (!entryStillValid({ dir: signal, live: livePrice, stop: a.levels.stop, tp: a.levels.tp1, minRR })) {
             const rr = liveRR({ live: livePrice, stop: a.levels.stop, tp: a.levels.tp1 });
             appendEvent({ type: "skipped", symbol, tf, dir: signal, reason: Number.isFinite(rr) && rr > 0 ? `entrada atrasada: sobram ${rr.toFixed(2)}R (mínimo ${minRR.toFixed(2)}R)` : "preço já saiu da faixa stop/alvo", price: livePrice, stop: a.levels.stop, tp: a.levels.tp1 });
@@ -752,7 +821,8 @@ export async function tickOnce() {
             ks.lastSignal = signal; // como no teste: o sinal pulado não volta depois como entrada atrasada
             continue;
           }
-          a = { ...a, price: livePrice }; // tamanho e registro pelo preço real de entrada
+          // tamanho e registro pelo preço real de entrada (limitada: o fechamento da vela do sinal)
+          a = { ...a, price: limitMode ? Number(candles.at(-1).close) : livePrice };
           try {
             const instr = await demo.getInstrument(symbol);
             const side = signal === "LONG" ? "Buy" : "Sell";
@@ -824,9 +894,24 @@ export async function tickOnce() {
                 await demo.setLeverage(symbol, CFG.leverage);
                 leverageSet.add(symbol);
               }
+              const rt = (p) => roundToStep(p, instr.tickSize);
+              if (limitMode) {
+                const price = rt(a.price), stop = rt(a.levels.stop), tp = rt(a.levels.tp1);
+                const { orderId } = await demo.placeLimitOrder({ symbol, side, qty: sz.qty, price, stopLoss: stop, takeProfit: tp });
+                const tfMs = tfMinutes(tf) * 60_000;
+                ks.pending = { orderId, side, qty: sz.qty, price, stop, tp, prob: a.probability, placedAt: Date.now(),
+                  expiresAt: Number(candles.at(-1).ts) + (1 + CFG.limitWaitBars) * tfMs };
+                opensThisTick++;
+                openCount++;
+                s.recentOpens.push({ ts: Date.now(), dir: signal });
+                appendEvent({ type: "order_placed", symbol, tf, dir: signal, qty: sz.qty, entry: price, stop, tp,
+                  notional: Number(sz.notional.toFixed(0)), riskUsd: Number(sz.riskUsd.toFixed(2)), probability: a.probability, expiresAt: ks.pending.expiresAt });
+                log.push(`${key}: ordem LIMITADA ${side} qty ${sz.qty} @ ${price} (stop ${stop}, alvo ${tp})`);
+                ks.lastSignal = signal;
+                continue;
+              }
               await demo.placeMarketOrder({ symbol, side, qty: sz.qty });
               await new Promise((r) => setTimeout(r, 700));
-              const rt = (p) => roundToStep(p, instr.tickSize);
               try {
                 await demo.setTradingStop({ symbol, stopLoss: rt(a.levels.stop), takeProfit: rt(a.levels.tp1) });
               } catch (e) {

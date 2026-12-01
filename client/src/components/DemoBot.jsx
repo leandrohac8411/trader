@@ -32,6 +32,8 @@ const EVENT_LABEL = {
   watching: "👀 começou a vigiar",
   stage: "↕ mudou de faixa",
   would_open: "🟡 abriria (dry-run)",
+  order_placed: "🟠 ordem limitada armada",
+  order_cancelled: "⚪ ordem não preencheu",
   opened: "🟢 ABRIU posição",
   closed: "🔵 fechou posição",
   blocked: "⛔ bloqueado",
@@ -317,6 +319,8 @@ export default function DemoBot() {
                     ` — ${e.dir} @ ${e.entry} · notional $${(e.notional ?? 0).toLocaleString("en-US")} (prob ${e.probability}%)`}
                   {e.type === "closed" &&
                     ` — ${e.reason} · R ${sgn(e.netR)} · $${sgn(e.pnlUsd, 2)}`}
+                  {e.type === "order_placed" && ` — ${e.dir} @ ${e.entry} · stop ${e.stop} · alvo ${e.tp}`}
+                  {e.type === "order_cancelled" && ` — ${e.dir} @ ${e.price} · ${e.reason}`}
                   {e.type === "blocked" && ` — ${e.reason}`}
                   {e.type === "error" && ` — ${e.detail}`}
                 </span>

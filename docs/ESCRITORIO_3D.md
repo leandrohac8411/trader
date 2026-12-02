@@ -31,11 +31,11 @@ Abra http://localhost:5173/#office.
 
 ## Visual (fase A)
 
-Cena 100% procedural em blocos (Three.js), sem modelos externos: o escritório fica na cobertura de um prédio numa cidade noturna. Zonas: Diretoria (Arthur), Pregão com telão (Alice e Lucas), Pesquisa & Auditoria (Sofia e Daniel), Gerência de Risco com painel na parede (Ricardo), Sala de Operações, Lounge com TV e Max, o cachorro da equipe, andando pelos corredores.
+Cena 100% procedural em blocos (Three.js), sem modelos externos: o escritório fica na cobertura de um prédio numa cidade noturna. Zonas: Diretoria (Arthur), Pregão com telão (Alice e Lucas), Pesquisa & Auditoria (Sofia e Daniel), Gerência de Risco com painel na parede (Ricardo), Sala de Operações, Lounge com TV e Duke, o cachorro da equipe, andando pelos corredores.
 
 - Personagens articulados (`people.js`): digitam quando consultam, varrem a tela quando monitoram, levam a mão à cabeça quando a consulta falha. Lucas dorme (Zzz…) quando o radar não tem nenhuma entrada válida.
 - Telão do pregão: lucro acumulado e curva dos trades **registrados** pelo bot demo, placar de hoje (V/D) e radar da Alice. Painel de risco: limites reais do `.env` e estado do kill switch. Nada é inventado; sem trades, o telão diz isso.
-- Câmeras CAM 01–09 (bairro, cobertura, diretoria, risco, mesa do Lucas, pregão, segurança seguindo o Max, pesquisa, lounge) no seletor acima da cena, com HUD estilo transmissão. **Tour** alterna as câmeras a cada 7 s (bom para gravar). Arrastar ou rolar volta à câmera livre. “Ver no escritório” leva à câmera do agente.
+- Câmeras CAM 01–09 (bairro, cobertura, diretoria, risco, mesa do Lucas, pregão, segurança seguindo o Duke, pesquisa, lounge) no seletor acima da cena, com HUD estilo transmissão. **Tour** alterna as câmeras a cada 7 s (bom para gravar). Arrastar ou rolar volta à câmera livre. “Ver no escritório” leva à câmera do agente.
 
 ## Vida ligada aos dados (fase B)
 
@@ -43,7 +43,7 @@ Cena 100% procedural em blocos (Three.js), sem modelos externos: o escritório f
   - Perigo: trava de perda diária acionada, perda do dia ≥ 75% do limite, ou 3 derrotas seguidas.
   - Alerta: última operação foi derrota ou o dia está negativo. Confiante: 3+ vitórias seguidas sem dia negativo.
 - **Pausa no lounge**: com humor em perigo ou bot pausado, Lucas levanta, anda pelos corredores até o sofá e joga videogame (a TV mostra o jogo). Volta à mesa quando a condição some.
-- **Travas visíveis**: Max vai até a mesa vazia do Lucas e fica de guarda; o painel de risco mostra “TRAVA ATIVA” com o motivo e a luz de alarme pisca; Ricardo passa a monitorar.
+- **Travas visíveis**: Duke vai até a mesa vazia do Lucas e fica de guarda; o painel de risco mostra “TRAVA ATIVA” com o motivo e a luz de alarme pisca; Ricardo passa a monitorar.
 - **Balões de fala** só para coisas que aconteceram: novo sinal ou sinal retirado (Alice), abertura/fechamento/dry-run do bot (Lucas), erro do bot (Daniel), início/fim/falha de tarefa (cada agente), mudança de humor e entrada/saída das travas. Ao abrir a página, o histórico existente não gera balões.
 - Telão: medidor “Humor do Lucas” com o motivo; placar de hoje usa a mesma regra de dia. Painel do Lucas na lateral mostra o medidor e a sequência.
 
@@ -54,8 +54,8 @@ Cena 100% procedural em blocos (Three.js), sem modelos externos: o escritório f
 - **Meta do escritório**: lucro registrado em conta demo contra `OFFICE_GOAL_USD` (padrão 1000).
 - **Conquistas**: primeiro trade, primeira vitória, dia no verde, 3 vitórias seguidas, 10 trades, subiu de nível, meta atingida — só a partir de trades registrados.
 - Tudo vai no snapshot como `game` e aparece na faixa abaixo do radar (placar de hoje, a regra com bolinhas de progresso, meta e conquistas) e no mural “a regra” na parede do pregão.
-- **Fichas**: cada personagem (e o Max) tem uma ficha com cargo, superpoder, ponto fraco e mantra, mais uma linha com dado ao vivo (humor, risco atual, meta, sinais, alertas). Aparece no painel lateral e sobre a cena quando a câmera foca o personagem (CAM 03–08).
-- Balões: Arthur e Ricardo comentam quando o nível de risco muda; Arthur e Max comemoram quando a meta é batida.
+- **Fichas**: cada personagem (e o Duke) tem uma ficha com cargo, superpoder, ponto fraco e mantra, mais uma linha com dado ao vivo (humor, risco atual, meta, sinais, alertas). Aparece no painel lateral e sobre a cena quando a câmera foca o personagem (CAM 03–08).
+- Balões: Arthur e Ricardo comentam quando o nível de risco muda; Arthur e Duke comemoram quando a meta é batida.
 
 ## Escola de traders (fase D)
 

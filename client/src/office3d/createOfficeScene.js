@@ -142,7 +142,7 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
     people.push({ s, g, character, screens, zzz, bubble, ring, state: 'idle', route, node: 0, goal: 0, errand: null });
   }
 
-  // ── Max, the office dog ─────────────────────────────────────────────────
+  // ── Duke, the office dog ─────────────────────────────────────────────────
   const dog = buildDog(kit);
   scene.add(dog.root);
   const walkDog = createDogWalker(dog, [

@@ -1,4 +1,4 @@
-// Blocky, articulated characters (and Max, the office dog).
+// Blocky, articulated characters (and Duke, the office dog).
 // Each character faces +Z in its own frame. Poses are set every frame by `pose()`.
 import * as THREE from 'three';
 import { textSprite } from './voxel.js';
@@ -250,13 +250,13 @@ export function buildDog(kit) {
   const tail = group(body, [0, 0.78, -0.5]);
   box(tail, [0.11, 0.11, 0.42], [0, 0, -0.2], fur);
   tail.rotation.x = 0.7;
-  const label = textSprite('Max 🐾', { w: 300, h: 110, font: '700 52px sans-serif', scale: 0.9 });
+  const label = textSprite('Duke 🐾', { w: 300, h: 110, font: '700 52px sans-serif', scale: 0.9 });
   label.position.set(0, 1.85, 0);
   root.add(label);
   return { root, body, head, ears, legs, tail, label };
 }
 
-// Max wanders between waypoints, pausing to sit and look around.
+// Duke wanders between waypoints, pausing to sit and look around.
 // step.guard([x,0,z] | null): walk to that spot via the aisle and stay there (e.g. guarding a locked desk).
 export function createDogWalker(dog, waypoints, { guardApproach = null } = {}) {
   let route = waypoints.map(p => new THREE.Vector3(...p));

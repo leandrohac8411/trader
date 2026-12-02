@@ -127,12 +127,12 @@ function addHair(kit, head, { hair, hairStyle }) {
 export function pose(c, state, t, motion) {
   const m = motion ? 1 : 0;
   const ph = c.phase;
-  const seated = !['walking', 'chatting', 'coffee', 'energy'].includes(state);
+  const seated = !['walking', 'chatting', 'coffee', 'energy', 'teaching'].includes(state);
   c.controller.visible = state === 'gaming';
-  c.cup.visible = state === 'coffee';
+  c.cup.visible = state === 'coffee' || state === 'cafe';
   c.can.visible = state === 'energy';
   if (c.water) c.water.visible = state === 'chatting';
-  if (state === 'coffee' && c.steam) c.steam.forEach((s, i) => {
+  if ((state === 'coffee' || state === 'cafe') && c.steam) c.steam.forEach((s, i) => {
     const k = ((t * 0.6 + i / 3 + c.phase) % 1);
     s.position.y = 0.26 + k * 0.4;
     s.position.x = (i - 1) * 0.07 + Math.sin(t * 2 + i) * 0.03;
@@ -177,6 +177,26 @@ export function pose(c, state, t, motion) {
     right.rotation.z = 0.45 * sip;
     left.rotation.x = -0.1;
     c.head.rotation.x = -0.3 * sip;
+    return;
+  }
+  if (state === 'cafe') {
+    // Sentado à mesa da copa: um braço apoiado, o outro leva a xícara à boca de vez em quando.
+    const cycle = (t * 0.35 + ph) % 1;
+    const sip = cycle < 0.22 ? Math.sin((cycle / 0.22) * Math.PI) * m : 0;
+    right.rotation.x = -1.05 - sip * 1.1;
+    right.rotation.z = 0.4 * sip;
+    left.rotation.x = -1.2;
+    c.head.rotation.x = -0.25 * sip;
+    c.head.rotation.y = Math.sin(t * 0.5 + ph) * 0.3 * m * (1 - sip);
+    return;
+  }
+  if (state === 'teaching') {
+    // Em pé ao lado do quadro: um braço aponta para ele, a cabeça vira para a turma de vez em quando.
+    c.hips.position.y = HIP_STAND;
+    left.rotation.x = -1.45 + Math.sin(t * 1.6 + ph) * 0.12 * m;
+    left.rotation.z = 0.55;
+    right.rotation.x = -0.5 + Math.sin(t * 3 + ph) * 0.25 * m;
+    c.head.rotation.y = Math.sin(t * 0.7 + ph) * 0.45 * m;
     return;
   }
   if (state === 'chatting' || state === 'reporting') {

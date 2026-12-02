@@ -35,8 +35,10 @@ const SEATS = [
 const STATUS_COLOR = { aprovado: '#4ade80', aguardando: '#fbbf24', amostra: '#94a3b8', reprovado: '#ef4444', 'reprovado-prova': '#f97316' };
 const YAW = -Math.PI / 2; // students face -X, towards the board
 
-export function buildSchool(kit, scene) {
+// `at`: onde fica a sala (a escola foi para um anexo em 02/12/2026; o layout interno não mudou).
+export function buildSchool(kit, parent, { at = [0, 0] } = {}) {
   const { box } = kit;
+  const scene = kit.group(parent, [at[0], 0, at[1]]);
   // Board on the glass partition, facing +X.
   box(scene, [0.14, 2.75, 4.9], [-4.82, 1.95, 5.3], '#0d1218');
   const board = canvasPanel(scene, 4.6, 2.5, [-4.73, 1.95, 5.3], makeCanvas(1104, 600), Math.PI / 2);

@@ -6,7 +6,11 @@ import { createKit, makeCanvas, canvasPanel, textSprite, roundRect, rng } from '
 import { LOOKS, buildCharacter, pose, buildDog, createDogWalker } from './people.js';
 import { buildSchool } from './school3d.js';
 import logoUrl from './assets/logo-v2.webp';
-import { routeTo, canWalk, facts, reportLines, gossipLines, drinkLine, COOLER, MACHINES } from './errands.js';
+import { routeTo, canWalk, facts, reportLines, gossipLines, drinkLine, teachLines, COOLER, MACHINES, TABLE } from './errands.js';
+
+// Escola num anexo (02/12/2026): sala x -12..1, z 11..21, ligada ao andar por um corredor em x -2,4..-0,4.
+// O layout interno da escola (school3d.js) é o antigo, deslocado por este valor.
+const SCHOOL_AT = [-7.03, 10.7];
 
 // Person position on the floor; ry rotates the station so that ry=0 faces -Z (towards the back wall).
 const STATIONS = [
@@ -19,8 +23,8 @@ const STATIONS = [
 ];
 
 export const CAMERAS = [
-  { id: 'cam01', label: 'VISTA DO BAIRRO', target: [0, -9, 0], offset: [46, 34, 52], zoom: 0.3 },
-  { id: 'cam02', label: 'COBERTURA', target: [0, 0, 0], offset: [24, 26, 30], zoom: 0.92 },
+  { id: 'cam01', label: 'VISTA DO BAIRRO', target: [0, -9, 4], offset: [46, 34, 52], zoom: 0.28 },
+  { id: 'cam02', label: 'COBERTURA', target: [-1, 0, 4.6], offset: [24, 26, 30], zoom: 0.74 },
   { id: 'cam03', label: 'DIRETORIA', target: [-8.5, 1.4, -5.2], offset: [10, 9, 16], zoom: 2.3 },
   { id: 'cam04', label: 'GERÊNCIA DE RISCO', target: [-9, 1.6, 4.5], offset: [15, 10, 11], zoom: 2.1 },
   { id: 'cam05', label: 'MESA DO LUCAS', target: [3.3, 1.9, -5.6], offset: [3, 8, 13], zoom: 2.4 },
@@ -28,14 +32,14 @@ export const CAMERAS = [
   { id: 'cam07', label: 'SEGURANÇA', follow: 'dog', offset: [7, 6, 9], zoom: 3 },
   { id: 'cam08', label: 'PESQUISA', target: [8.6, 1.5, -4.4], offset: [16, 10, 4], zoom: 2.1 },
   { id: 'cam09', label: 'LOUNGE', target: [7.6, 0.6, 6.2], offset: [12, 13, 17], zoom: 1.9 },
-  { id: 'cam10', label: 'ESCOLA DE TRADERS', target: [-2.2, 1.4, 5.3], offset: [13, 16, 3], zoom: 1.8 },
-  { id: 'cam11', label: 'COPA', target: [10.5, 0.3, 2.9], offset: [6, 7, 16], zoom: 2.1 },
+  { id: 'cam10', label: 'ESCOLA DE TRADERS', target: [-9.2, 1.4, 16.0], offset: [13, 16, 3], zoom: 1.8 },
+  { id: 'cam11', label: 'COPA', target: [7.4, 0.8, 13.8], offset: [8, 10, 16], zoom: 2.1 },
 ];
 const TOUR = ['cam02', 'cam06', 'cam05', 'cam03', 'cam07', 'cam10', 'cam11', 'cam09', 'cam04', 'cam08', 'cam01'];
 const FOCUS = { ceo: 'cam03', risk: 'cam04', trader: 'cam05', analyst: 'cam06', scientist: 'cam08', auditor: 'cam08' };
 const TOUR_MS = 7000;
 // De dia (visual 2) não há cidade: a vista geral fica mais perto, como uma maquete.
-const DAY_CAM = { cam01: { target: [0, 0, 0], offset: [30, 30, 36], zoom: 0.72 }, cam02: { target: [-0.5, 0.9, -1.2], offset: [24, 22, 30], zoom: 1.16 } };
+const DAY_CAM = { cam01: { target: [-0.5, 0, 4.5], offset: [30, 30, 36], zoom: 0.6 }, cam02: { target: [-1.2, 0.9, 3.8], offset: [24, 22, 30], zoom: 0.92 } };
 
 const UP = new THREE.Vector3(0, 1, 0);
 // Lucas's walk from his desk to the lounge sofa (aisles only), ending seated facing the TV.
@@ -88,8 +92,8 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
   const key = new THREE.DirectionalLight(T('#fff1dc', '#fff0d6'), T(2.7, 2.9));
   key.position.set(8, 22, 12);
   key.castShadow = true;
-  Object.assign(key.shadow.camera, { left: -16, right: 16, top: 14, bottom: -14, near: 1, far: 60 });
-  key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 70 });
+  key.shadow.mapSize.set(3072, 3072);
   key.shadow.normalBias = 0.03;
   scene.add(key);
   const fill = new THREE.DirectionalLight(T('#7fa5d8', '#ffe2b8'), T(0.9, 0.7));
@@ -98,7 +102,7 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
 
   if (!DAY) buildCity(kit, scene);
   buildFloor(kit, scene);
-  const school = buildSchool(kit, scene);
+  const school = buildSchool(kit, scene, { at: SCHOOL_AT });
 
   // ── Wall screen (pregão) and risk panel ─────────────────────────────────
   box(scene, [9.6, 3.7, 0.18], [0.8, 2.3, -8.82], '#0d1218');
@@ -147,11 +151,15 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
   scene.add(dog.root);
   const walkDog = createDogWalker(dog, [
     // Aisles only: around the operations desks, the TV stand and the sofa.
-    [0, 0, 0.6], [5, 0, 0.9], [7.2, 0, 2.6], [4.4, 0, 2.8], [4.4, 0, 7.2], [2.6, 0, 6.8], [2.6, 0, 0.9],
+    [0, 0, 0.6], [5, 0, 0.9], [7.2, 0, 2.6], [4.4, 0, 2.8], [4.4, 0, 7.2],
+    // passa na copa: corredor ao lado do lounge, entra e dá uma volta perto das máquinas
+    [4.4, 0, 12.6], [9.6, 0, 13.4], [4.4, 0, 12.6], [4.4, 0, 7.2], [2.6, 0, 6.8],
+    // visita à escola: pelo meio do andar, corredor e a faixa na frente da 1ª fileira
+    [-1.4, 0, 6.8], [-1.4, 0, 11.55], [-9.6, 0, 11.55], [-1.4, 0, 11.55], [-1.4, 0, 6.0], [2.6, 0, 0.9],
     [-4, 0, 0.9], [-4.2, 0, -1.4], [-1.2, 0, -1.6], [6.2, 0, -1.5], [6.2, 0, 0.8],
   ], { guardApproach: [3.3, 0, -1.6] });
   const dogPos = new THREE.Vector3();
-  const dogBubble = createBubble('MAX', '#d9a066');
+  const dogBubble = createBubble('DUKE', '#d9a066');
   dogBubble.sprite.position.set(0, 2.85, 0);
   dog.root.add(dogBubble.sprite);
 
@@ -355,6 +363,33 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
     if (machineBusy(kind)) return false;
     return sendOn(p, kind, routeTo(p.s.id, kind), { hold: 8, lines: [[p.s.id, drinkLine(p.s.id, kind, f)]] });
   }
+  // Mesa da copa: café sentado (sozinho) ou conversa sentada frente a frente (dois).
+  const freeSeats = () => TABLE.seats.map((_, i) => i).filter(i => !people.some(p => p.errand?.seat === i));
+  function startTableCoffee(p, f) {
+    const seats = freeSeats();
+    if (!seats.length) return false;
+    const i = seats[Math.floor(Math.random() * seats.length)];
+    if (!sendOn(p, 'table', routeTo(p.s.id, 'table', i, 'cafe'), { hold: 16, lines: [[p.s.id, drinkLine(p.s.id, 'coffee', f)]] })) return false;
+    p.errand.seat = i;
+    return true;
+  }
+  function startTableChat(f) {
+    // dois banquinhos frente a frente (0 e 1, ou 2 e 3)
+    const seats = freeSeats();
+    const pair = [[0, 1], [2, 3]].find(([a, b]) => seats.includes(a) && seats.includes(b));
+    const free = people.filter(isFree).sort(() => Math.random() - 0.5).slice(0, 2);
+    if (!pair || free.length < 2) return false;
+    const [a, b] = free;
+    const chat = gossipLines(f, a.s.id, b.s.id);
+    const hold = Math.max(15, chat.length * 3.4 + 3);
+    sendOn(a, 'table', routeTo(a.s.id, 'table', pair[0], 'reporting'), { hold, lines: chat });
+    sendOn(b, 'table', routeTo(b.s.id, 'table', pair[1], 'reporting'), { hold });
+    a.errand.seat = pair[0];
+    b.errand.seat = pair[1];
+    a.errand.partner = b;
+    b.errand.partner = a;
+    return true;
+  }
   function startReport(p, lines) {
     if (!lines || bossBusy()) return false;
     return sendOn(p, 'report', routeTo(p.s.id, 'boss'), { hold: 9, lines: [[p.s.id, lines[0]], ['ceo', lines[1]]] });
@@ -419,7 +454,10 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
       nextIdleAt = now + 20_000 + Math.random() * 25_000;
       const roll = Math.random();
       const pick = list => list[Math.floor(Math.random() * list.length)];
-      if (roll < 0.35) startGossip(f);
+      const sofia = byId('scientist');
+      // de vez em quando a Sofia vai dar aula na sala da escola
+      if (roll < 0.14 && isFree(sofia)) sendOn(sofia, 'teach', routeTo('scientist', 'school'), { hold: 22, lines: teachLines(f) });
+      else if (roll < 0.35) { if (Math.random() < 0.5 ? !startTableChat(f) : true) startGossip(f); }
       else if (roll < 0.65) {
         const who = pick(people.filter(p => isFree(p) && reportLines(p.s.id, f)));
         if (who) startReport(who, reportLines(who.s.id, f));
@@ -427,7 +465,9 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
         // Lucas only gets up for an energy drink when the desk is full (nothing to do anyway).
         const drinkers = people.filter(p => isFree(p) || (p.s.id === 'trader' && f.deskFull && atDesk(p) && !lucas.wantLounge));
         const who = pick(drinkers);
-        if (who) startDrink(who, who.s.id === 'trader' || Math.random() < 0.4 ? 'energy' : 'coffee', f);
+        // café: metade toma em pé na máquina, metade senta à mesa da copa
+        if (who && who.s.id !== 'trader' && Math.random() < 0.5) startTableCoffee(who, f);
+        else if (who) startDrink(who, who.s.id === 'trader' || Math.random() < 0.4 ? 'energy' : 'coffee', f);
       }
     }
   }
@@ -518,7 +558,9 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
       headPos.y += 1.25;
       const v = headPos.project(camera);
       const offscreen = Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05;
-      return { id: p.s.id, x: (v.x * 0.5 + 0.5) * 100, y: (-0.5 * v.y + 0.5) * 100, hidden: hideLabels || offscreen, talking: p.bubble.sprite.visible };
+      return { id: p.s.id, x: (v.x * 0.5 + 0.5) * 100, y: (-0.5 * v.y + 0.5) * 100, hidden: hideLabels || offscreen,
+        // fora da mesa (conversa, café, aula, relatório) o nome sai para não cobrir os balões; volta ao sentar no lugar
+        talking: p.bubble.sprite.visible || (!!p.errand && p.errand.kind !== 'lounge') };
     }));
   }
   frame = requestAnimationFrame(render);
@@ -534,6 +576,9 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
     debugErrand(kind, id = 'risk', other = 'auditor') {
       const p = byId(id), f = facts(data);
       if (kind === 'coffee' || kind === 'energy') return startDrink(p, kind, f);
+      if (kind === 'table') return startTableCoffee(p, f);
+      if (kind === 'tablechat') return startTableChat(f);
+      if (kind === 'teach') return sendOn(p, 'teach', routeTo(id, 'school'), { hold: 60, lines: teachLines(f) });
       if (kind === 'cooler') { const q = byId(other); sendOn(p, 'cooler', routeTo(id, 'cooler', 0), { hold: 13, lines: gossipLines(f, id, other) }); sendOn(q, 'cooler', routeTo(other, 'cooler', 1), { hold: 13 }); p.errand.partner = q; q.errand.partner = p; }
       else startReport(p, reportLines(id, f) || ['Teste.', 'Ok.']);
     },
@@ -675,8 +720,59 @@ function buildFloor(kit, scene) {
     const tower = new THREE.Mesh(new THREE.BoxGeometry(26, 40, 20), windowMaterials(kit, 26, 40, 3));
     tower.position.set(0, -20.42, 0);
     scene.add(tower);
+    // ala da escola (anexo) e o corredor
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(14, 40, 12), windowMaterials(kit, 14, 40, 1));
+    wing.position.set(-5.5, -20.42, 16);
+    scene.add(wing);
+    const copaWing = new THREE.Mesh(new THREE.BoxGeometry(11, 40, 7), windowMaterials(kit, 11, 40, 2));
+    copaWing.position.set(6.9, -20.42, 14);
+    scene.add(copaWing);
   }
   floorPlane(scene, 24, 18, [0, 0.005, 0], tileTexture());
+  // Anexo da escola + corredor (a escola saiu do meio do andar).
+  box(scene, [13.6, 0.4, 10.6], [-5.5, -0.2, 16], '#cfd5da');
+  box(scene, [2.4, 0.4, 2.2], [-1.4, -0.2, 10], '#cfd5da');
+  if (DAY) {
+    box(scene, [14, 0.9, 11], [-5.5, -0.85, 16], '#d9c3a0');
+    box(scene, [14.4, 0.12, 11.4], [-5.5, -1.32, 16], '#bfa47c');
+    box(scene, [2.6, 0.9, 2.4], [-1.4, -0.85, 10], '#d9c3a0');
+  }
+  floorPlane(scene, 13, 10, [-5.5, 0.005, 16], tileTexture());
+  floorPlane(scene, 2, 2, [-1.4, 0.006, 10], plankTexture());
+  // Copa: ala na frente à direita + corredor (x 3,4..5,4).
+  box(scene, [10.6, 0.4, 6.6], [6.9, -0.2, 14], '#cfd5da');
+  box(scene, [2.4, 0.4, 2.2], [4.4, -0.2, 10], '#cfd5da');
+  if (DAY) {
+    box(scene, [11, 0.9, 7], [6.9, -0.85, 14], '#d9c3a0');
+    box(scene, [11.4, 0.12, 7.4], [6.9, -1.32, 14], '#bfa47c');
+    box(scene, [2.6, 0.9, 2.4], [4.4, -0.85, 10], '#d9c3a0');
+  }
+  floorPlane(scene, 10.2, 6, [6.9, 0.005, 14], tileTexture());
+  floorPlane(scene, 2, 2, [4.4, 0.006, 10], plankTexture());
+  floorPlane(scene, 9.8, 5.6, [6.9, 0.012, 14.1], null, T('#5a4a3c', '#f0dcc0'));
+  glassRun(kit, scene, [1.8, 11], [3.4, 11], 3.2);
+  glassRun(kit, scene, [5.4, 11], [12, 11], 3.2);
+  glassRun(kit, scene, [3.4, 9], [3.4, 11], 3.2);
+  glassRun(kit, scene, [5.4, 9], [5.4, 11], 3.2);
+  // Geladeira, bancada com pia e mesa com banquinhos (as máquinas e o bebedouro vêm de errands.js).
+  box(scene, [1.0, 2.1, 0.8], [2.5, 1.05, 11.6], '#e7ecef');
+  box(scene, [0.06, 0.6, 0.05], [2.9, 1.35, 12.02], '#9aa5ae');
+  box(scene, [2.4, 1.0, 0.7], [5.9, 0.5, 11.5], '#5a6670');
+  box(scene, [2.5, 0.08, 0.78], [5.9, 1.04, 11.5], '#d6c3a5');
+  box(scene, [0.6, 0.05, 0.4], [6.4, 1.09, 11.5], '#b8c0c8');
+  box(scene, [0.06, 0.32, 0.06], [6.4, 1.24, 11.3], '#b8c0c8');
+  box(scene, [0.3, 0.3, 0.3], [5.2, 1.23, 11.5], '#c4553a');
+  box(scene, [2.4, 0.1, 1.2], [6.8, 0.92, 15.6], '#a9774f');
+  for (const dx of [-0.85, 0.85]) box(scene, [0.1, 0.88, 0.1], [6.8 + dx, 0.44, 15.6], '#6b4a30');
+  // banquinhos na altura das cadeiras (o pessoal senta neles: TABLE em errands.js)
+  for (const x of [6.2, 7.4]) for (const z of [14.65, 16.55]) {
+    box(scene, [0.45, 0.08, 0.45], [x, 0.42, z], '#e48aa6');
+    box(scene, [0.08, 0.4, 0.08], [x, 0.2, z], '#7d8790');
+  }
+  box(scene, [0.5, 0.06, 0.5], [6.4, 1.0, 15.6], '#f4f1ea');
+  plant(kit, scene, 11.4, 16.4, 1.0);
+  plant(kit, scene, 2.4, 16.4, 0.9);
+  floorPlane(scene, 12.2, 9.4, [-5.6, 0.012, 16.1], null, T('#355246', '#e6dcc4'));
   floorPlane(scene, 7, 6.5, [-8.5, 0.012, -5.75], plankTexture());
   floorPlane(scene, 7, 7.5, [-8.5, 0.012, 5.25], DAY ? plankTexture() : null, '#3b4660');
   floorPlane(scene, 5.4, 3.6, [7.6, 0.012, 6.1], null, T('#4b5d78', '#e3cfae'));
@@ -689,10 +785,18 @@ function buildFloor(kit, scene) {
     box(scene, [24.2, 0.22, 0.24], [0, 0.11, -8.98], '#b48a5c');
     box(scene, [0.24, 0.22, 18.2], [-11.98, 0.11, 0], '#b48a5c');
     brandPlaque(scene);
+    box(scene, [0.2, 3.6, 10.2], [-12.1, 1.8, 16], '#ebdfcb');
+    box(scene, [0.24, 0.22, 10.2], [-11.98, 0.11, 16], '#b48a5c');
   } else {
     glassRun(kit, scene, [-12, -9], [12, -9], 3.6);
     glassRun(kit, scene, [-12, -9], [-12, 9], 3.6);
+    glassRun(kit, scene, [-12, 11], [-12, 21], 3.6);
   }
+  // Anexo: parede de vidro do lado do andar (com a porta do corredor) e as laterais do corredor.
+  glassRun(kit, scene, [-12, 11], [-2.4, 11], 3.2);
+  glassRun(kit, scene, [-0.4, 11], [1, 11], 3.2);
+  glassRun(kit, scene, [-2.4, 9], [-2.4, 11], 3.2);
+  glassRun(kit, scene, [-0.4, 9], [-0.4, 11], 3.2);
   // Diretoria and risk-room partitions, with door gaps.
   glassRun(kit, scene, [-5, -9], [-5, -4.6], 3.2);
   glassRun(kit, scene, [-12, -2.5], [-7.2, -2.5], 3.2);
@@ -723,12 +827,18 @@ function buildFloor(kit, scene) {
   box(scene, [0.9, 0.7, 0.9], [10.3, 0.35, 5.8], '#8f5bd6');
   box(scene, [0.7, 0.3, 0.7], [10.3, 0.75, 5.8], '#9c6ce0');
   plant(kit, scene, 11.2, 8.2, 1.1);
-  plant(kit, scene, 4.6, 8.3, 0.9);
+  plant(kit, scene, 11.2, 1.2, 1.0); // onde ficava a copa
 
-  // Coffee corner and plants along the glass.
-  box(scene, [2.6, 1.05, 0.7], [-1.0, 0.52, 8.4], '#5a6670');
-  box(scene, [2.7, 0.08, 0.8], [-1.0, 1.08, 8.4], '#d6c3a5');
-  box(scene, [0.5, 0.6, 0.45], [-0.4, 1.4, 8.45], '#1e252c');
+  // Meio do andar, livre desde que a escola foi para o anexo: tapete e plantas, sem móveis no caminho.
+  floorPlane(scene, 7.4, 5.2, [-0.6, 0.011, 4.6], null, T('#2f3a4f', '#eadfca'));
+  plant(kit, scene, -4.3, 7.9, 1.0);
+  plant(kit, scene, 2.2, 8.3, 0.85);
+  // Cantinho do café, agora no fundo da sala da escola.
+  box(scene, [2.6, 1.05, 0.7], [-0.9, 0.52, 20.3], '#5a6670');
+  box(scene, [2.7, 0.08, 0.8], [-0.9, 1.08, 20.3], '#d6c3a5');
+  box(scene, [0.5, 0.6, 0.45], [-0.3, 1.4, 20.35], '#1e252c');
+  plant(kit, scene, 0.4, 12.0, 0.9);
+  plant(kit, scene, -11.3, 20.4, 1.1);
   plant(kit, scene, -11.2, -0.5, 1.2);
   plant(kit, scene, 11.3, -8.4, 1.0);
   plant(kit, scene, -4.2, -8.4, 0.9);
@@ -738,8 +848,11 @@ function buildFloor(kit, scene) {
   floorSign(scene, 'PREGÃO', 0.8, -1.9, 3, '#5d7f8a');
   floorSign(scene, 'PESQUISA & AUDITORIA', 9.0, -0.6, 4.4, '#5d7f8a');
   floorSign(scene, 'GERÊNCIA DE RISCO', -8.5, 2.05, 4, '#c6a7ef');
-  floorSign(scene, 'ESCOLA DE TRADERS', -1.4, 1.35, 4, '#4f7a5c');
+  floorSign(scene, 'ESCOLA DE TRADERS', -6.2, 11.45, 4, '#4f7a5c');
+  floorSign(scene, 'ESCOLA ↓', -1.4, 8.45, 1.9, '#4f7a5c');
   floorSign(scene, 'LOUNGE', 7.6, 3.4, 2.4, '#d77897');
+  floorSign(scene, 'COPA', 9.2, 16.6, 2, '#a9774f');
+  floorSign(scene, 'COPA ↓', 4.4, 8.6, 1.6, '#a9774f');
 }
 
 function buildCity(kit, scene) {
@@ -751,7 +864,7 @@ function buildCity(kit, scene) {
   let tallest = null;
   for (let gx = -8; gx <= 8; gx++) for (let gz = -8; gz <= 8; gz++) {
     const x = gx * 9.5, z = gz * 9.5;
-    if (Math.abs(x) < 17 && Math.abs(z) < 14) continue;
+    if (Math.abs(x) < 17 && z > -14 && z < 27) continue; // o prédio (com a ala da escola)
     if (Math.hypot(x, z) > 82) continue;
     if (gx % 3 === 0 || gz % 4 === 0) continue; // avenues
     if (rand() < 0.14) { park(kit, scene, x, z, rand); continue; }

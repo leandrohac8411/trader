@@ -19,22 +19,37 @@ const EXITS = {
 // Diretoria: through the door in the z=-2.5 partition to the visitor chair facing Arthur.
 export const BOSS = { entry: [[-6.55, -1.6], [-6.55, -3.0]], spot: { x: -7.6, z: -3.4, yaw: Math.PI, pose: 'reporting' } };
 
-// Water cooler beside the lounge; up to three people stand around it facing the middle.
-export const COOLER = { at: [11.4, 2.9], centre: [9.9, 3.2], entry: [[8.4, 0.9]],
-  spots: [[9.2, 2.7], [10.5, 3.0], [9.8, 3.9]] };
+// Copa: ala própria na frente, à direita (x 1,8..12, z 11..17), desde 02/12/2026. Entra-se pelo corredor em
+// x 3,4..5,4: do corredor principal até (4,4; 0,9), desce pelo corredor livre ao lado do lounge (x = 4,4) e entra.
+// Up to three people stand around the water cooler facing the middle.
+export const COOLER = { at: [11.4, 14.2], centre: [9.9, 14.5], entry: [[4.4, 0.9], [4.4, 12.6]],
+  spots: [[9.2, 14.0], [10.5, 14.3], [9.8, 15.2]] };
 
-// Coffee machine and energy-drink vending machine, next to the cooler (fronts face +Z, towards the cameras).
+// Coffee machine and energy-drink vending machine on the copa's back wall (fronts face +Z, towards the cameras).
 export const MACHINES = {
-  coffee: { at: [11.5, 0.6], spot: [10.75, 1.4], pose: 'coffee' },
-  energy: { at: [9.9, 0.6], spot: [9.05, 1.35], pose: 'energy' },
+  coffee: { at: [8.6, 11.55], spot: [7.85, 12.35], pose: 'coffee' },
+  energy: { at: [10.2, 11.55], spot: [9.35, 12.3], pose: 'energy' },
 };
+
+// Sala da escola (anexo na frente à esquerda, pelo corredor em x ≈ -1,4): pelo corredor principal, desce pelo
+// meio do andar (livre desde que a escola saiu dali), entra pelo corredor e anda pela faixa na frente da 1ª fileira.
+export const SCHOOL = { path: [[-1.4, AISLE_Z], [-1.4, 11.55], [-10.6, 11.55]], spot: { x: -11.05, z: 12.75, yaw: Math.PI / 2, pose: 'teaching' } };
+
+// Mesa da copa: 4 banquinhos (2 de cada lado). Os do lado de cá olham para +Z; os do outro lado, para -Z,
+// e se chega neles pela ponta oeste da mesa (a mesa ocupa x 5,6..8,0, z 15,0..16,2).
+export const TABLE = { seats: [
+  { at: [6.2, 14.65], yaw: 0, via: [[6.2, 13.9]] },
+  { at: [6.2, 16.55], yaw: Math.PI, via: [[5.1, 16.55]] },
+  { at: [7.4, 14.65], yaw: 0, via: [[7.4, 13.9]] },
+  { at: [7.4, 16.55], yaw: Math.PI, via: [[5.1, 17.05], [7.4, 17.05]] },
+] };
 
 export function canWalk(id) { return !!EXITS[id]; }
 
 function node(x, z, extra = {}) { return { pos: V(x, z), yaw: 0, ...extra }; }
 
 /** Waypoints from the seat (not included) to the destination spot (last node holds yaw + pose). */
-export function routeTo(id, dest, spotIndex = 0) {
+export function routeTo(id, dest, spotIndex = 0, pose = null) {
   const exit = EXITS[id];
   if (!exit) return null;
   const [lx] = exit.at(-1);
@@ -45,6 +60,14 @@ export function routeTo(id, dest, spotIndex = 0) {
   if (MACHINES[dest]) {
     const m = MACHINES[dest];
     return [...out, ...COOLER.entry.map(([x, z]) => node(x, z)), node(m.spot[0], m.spot[1], { yaw: Math.atan2(m.at[0] - m.spot[0], m.at[1] - m.spot[1]), pose: m.pose })];
+  }
+  if (dest === 'table') {
+    const seat = TABLE.seats[spotIndex % TABLE.seats.length];
+    return [...out, ...COOLER.entry.map(([x, z]) => node(x, z)), ...seat.via.map(([x, z]) => node(x, z)),
+      node(seat.at[0], seat.at[1], { yaw: seat.yaw, pose: pose || 'cafe' })];
+  }
+  if (dest === 'school') {
+    return [...out, ...SCHOOL.path.map(([x, z]) => node(x, z)), node(SCHOOL.spot.x, SCHOOL.spot.z, { yaw: SCHOOL.spot.yaw, pose: SCHOOL.spot.pose })];
   }
   if (dest === 'cooler') {
     const [sx, sz] = COOLER.spots[spotIndex % COOLER.spots.length];
@@ -170,4 +193,12 @@ export function gossipLines(f, a, b) {
   // Small talk now and then, so it does not always sound like a meeting.
   const chosen = Math.random() < 0.3 ? pick(BANTER) : pick(pool);
   return chosen.map((text, i) => [i % 2 ? b : a, text]);
+}
+
+/** O que a Sofia fala na aula: só o que o ranking da escola mostra (nada inventado). */
+export function teachLines(f) {
+  const l = f.leader;
+  if (!l) return [['scientist', 'Aula: hoje é revisão do método.']];
+  return [['scientist', `Aula: ${l.name} lidera, ${r2(l.study.expectancyR)}/trade no estudo.`],
+    ['scientist', 'Lembrem: estudo não é prova. Só o papel decide.']];
 }

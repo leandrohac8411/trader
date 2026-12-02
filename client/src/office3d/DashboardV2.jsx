@@ -32,7 +32,7 @@ function AccountCard({ desk, results, connected }) {
   const base = typeof equity === 'number' && typeof pnl === 'number' ? equity - (desk?.positions || []).reduce((s, p) => s + (p.unrealisedPnl || 0), 0) - pnl : null;
   const pnlPct = base > 0 ? (pnl / base) * 100 : null;
   const ddPct = base > 0 && results ? (results.maxDrawdownUsd / base) * 100 : null;
-  return <Card className="v2-account" title={<>Conta demo <small>Bybit</small></>}
+  return <Card className="v2-account" title={<>Conta de treino <small>preços Bybit</small></>}
     action={<span className={`v2-pill ${connected ? 'ok' : 'off'}`}><i />{connected ? 'Online' : 'Sem conexão'}</span>}>
     <div className="v2-account-top">
       <div><span>Saldo da conta</span><b>{usd(equity)}</b></div>

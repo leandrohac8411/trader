@@ -24,7 +24,9 @@ import { analyzeCandles, higherTF } from "./services/strategy.js";
 import { runBacktest, runGrid, alignHtfByClose } from "./services/backtest.js";
 import { chatLLM, AI_ENABLED, AI_MODEL } from "./services/ai.js";
 import * as bot from "./services/bot.js";
-import { getPositions as demoPositions, getEquity as demoEquity } from "./services/bybit-demo.js";
+import { broker } from "./services/broker.js";
+const demoPositions = () => broker.getPositions();
+const demoEquity = () => broker.getEquity();
 import { createOffice } from "./services/office.js";
 import { createManager } from "./services/manager.js";
 
@@ -462,7 +464,7 @@ app.get("/api/bot/status", async (_req, res) => {
         riskPct: bot.CFG.riskPct,
         minProb: bot.CFG.minProb, profile: bot.CFG.profile, rr1: bot.CFG.rr1, stMult: bot.CFG.stMult,
         dailyLossLimitPct: bot.CFG.dailyLossLimitPct,
-        maxOpen: bot.CFG.maxOpen, maxSameDirPerHour: bot.CFG.maxSameDirPerHour, minAdx: bot.CFG.minAdx, entryMode: bot.CFG.entryMode, limitWaitBars: bot.CFG.limitWaitBars,
+        maxOpen: bot.CFG.maxOpen, maxSameDirPerHour: bot.CFG.maxSameDirPerHour, minAdx: bot.CFG.minAdx, broker: bot.CFG.broker, entryMode: bot.CFG.entryMode, limitWaitBars: bot.CFG.limitWaitBars,
         maxNotionalPct: bot.CFG.maxNotionalPct,
         dryRun: bot.CFG.dryRun,
       },

@@ -93,7 +93,7 @@ export default function DemoDesk({ snapshot, connected }) {
   if (!res) return null;
   const today = desk?.equity != null && desk?.dayStartEquity ? desk.equity - desk.dayStartEquity : null;
   const unreal = desk?.positions?.reduce((s, p) => s + (p.unrealisedPnl || 0), 0) ?? null;
-  const status = !bot?.enabled ? 'Bot desligado neste servidor' : bot.paused ? `Bot pausado (${bot.paused})` : bot.dryRun ? 'Bot em dry-run (não envia ordem)' : 'Bot operando na conta demo';
+  const status = !bot?.enabled ? 'Bot desligado neste servidor' : bot.paused ? `Bot pausado (${bot.paused})` : bot.dryRun ? 'Bot em dry-run (não envia ordem)' : 'Bot operando na conta de treino (preços reais da Bybit)';
   return <section className="demo-desk" aria-label="Mesa demo: resultado da conta">
     <div className={`desk-verdict v-${res.verdict.code}`}>
       <div><span className="goal-eyebrow"><span className="caps">A estratégia está ganhando na demo?</span></span>
@@ -106,7 +106,7 @@ export default function DemoDesk({ snapshot, connected }) {
     </div>
 
     <div className="desk-kpis">
-      <div><span>Saldo da conta demo</span><b>{desk?.equity != null ? usd(desk.equity) : bot?.enabled ? (error ? '—' : '…') : '—'}</b><small>{desk?.at ? `ao vivo · ${when(desk.at)}` : bot?.enabled ? 'consultando a Bybit Demo' : 'bot desligado'}</small></div>
+      <div><span>Saldo da conta de treino</span><b>{desk?.equity != null ? usd(desk.equity) : bot?.enabled ? (error ? '—' : '…') : '—'}</b><small>{desk?.at ? `ao vivo · ${when(desk.at)}` : bot?.enabled ? 'consultando a conta de treino' : 'bot desligado'}</small></div>
       <div><span>Saldo hoje</span><b className={today > 0 ? 'pos' : today < 0 ? 'neg' : ''}>{today != null ? usd(today, true) : '—'}</b><small>desde 21h (00h UTC), com posições abertas</small></div>
       <div><span>Lucro realizado</span><b className={res.totalPnlUsd > 0 ? 'pos' : res.totalPnlUsd < 0 ? 'neg' : ''}>{usd(res.totalPnlUsd, true)}</b><small>{res.n} trades encerrados</small></div>
       <div><span>Acerto</span><b>{res.n ? `${Math.round(res.winRate * 100)}%` : '—'}</b><small>{res.wins}V · {res.losses}D</small></div>
@@ -138,7 +138,7 @@ export default function DemoDesk({ snapshot, connected }) {
         : <div className="desk-scroll"><table className="desk-table"><thead><tr><th>Fechou</th><th>Ativo</th><th>Direção</th><th>Entrada → saída</th><th>Saiu por</th><th>R</th><th>Resultado</th></tr></thead>
           <tbody>{res.trades.map(t => <tr key={`${t.symbol}-${t.closedAt}`}><td data-label="Fechou">{when(t.closedAt)}</td><td data-label="Ativo">{t.symbol?.replace('USDT', '')} · {tfLabel(t.tf)}</td><td data-label="Direção">{t.dir === 'LONG' ? 'Compra' : 'Venda'}</td>
             <td data-label="Entrada → saída">{t.entry} → {t.exit ?? '—'}</td><td data-label="Saiu por">{REASON[t.reason] || t.reason}</td><td data-label="R" className={t.netR > 0 ? 'pos' : 'neg'}>{r3(t.netR)}</td><td data-label="Resultado" className={t.pnlUsd > 0 ? 'pos' : 'neg'}>{usd(t.pnlUsd, true)}</td></tr>)}</tbody></table></div>}
-      <small className="desk-note">Registros locais do bot, não reconciliados com a corretora. Conta demo: dinheiro fictício, sem garantia para conta real. Não é recomendação de investimento.</small>
+      <small className="desk-note">Registros locais do bot, não reconciliados com a corretora. Conta de treino: preços reais da Bybit, execução simulada, dinheiro fictício, sem garantia para conta real. Não é recomendação de investimento.</small>
     </div>
   </section>;
 }

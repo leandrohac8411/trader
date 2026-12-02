@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync } from "./datafs.js";
 import { getKlines } from "./bybit.js";
 import { analyzeCandles, higherTF } from "./strategy.js";
-import * as demo from "./bybit-demo.js";
+import { broker as demo, brokerName } from "./broker.js";
 import { computeLadder } from "./game.js";
 import { readPromotion } from "./school.js";
 import { reviewProposal, proposalSummary } from "./approval.js";
@@ -178,6 +178,8 @@ export function parseSymbols(raw) {
 
 export const CFG = {
   enabled: process.env.DEMO_BOT === "1" && demo.demoConfigured(),
+  // "paper" = conta de treino (preços reais, execução simulada); "bybit-demo" = Demo Trading da Bybit
+  broker: brokerName,
   symbols: parseSymbols(process.env.BOT_SYMBOLS),
   timeframes: (process.env.BOT_TIMEFRAMES || "60,240").split(",").map((s) => s.trim()).filter(Boolean),
   riskPct: Number(process.env.BOT_RISK_PCT || 1),
@@ -528,6 +530,17 @@ export async function tickOnce() {
   const log = [];
   try {
     const s = loadState();
+    // troca de corretora (ex.: demo da Bybit → conta de treino): recomeça a base do dia e esquece ordens da outra
+    if (s.broker !== brokerName) {
+      if (s.broker || brokerName === "paper") log.push(`corretora: ${s.broker || "bybit-demo"} → ${brokerName}`);
+      appendEvent({ type: "broker", from: s.broker || "bybit-demo", to: brokerName });
+      s.broker = brokerName;
+      s.dayKey = null;
+      if (s.paused === "daily-loss") s.paused = false;
+      for (const k of Object.values(s.keys || {})) k.pending = null;
+    }
+    // conta de treino: cria (com o saldo que a demo tinha) e leva ordens/posições até agora
+    if (demo.syncAndSave) await demo.syncAndSave({ startEquity: s.dayStartEquity });
     const equity = await demo.getEquity();
 
     // sem saldo plausível → não faz nada (nem opera, nem define baseline)

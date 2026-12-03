@@ -1,7 +1,7 @@
 // Conta de treino: execução simulada com o mesmo modelo do backtest (vela de 1 min).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { emptyAccount, openFill, closeFill, processCandles, equityOf, FEES } from "../src/services/paper-broker.js";
+import { emptyAccount, openFill, closeFill, processCandles, equityOf, FEES, crossFillPrice } from "../src/services/paper-broker.js";
 
 const M = 60_000;
 const c = (k, o, h, l, cl) => ({ ts: k * M, open: o, high: h, low: l, close: cl });
@@ -65,4 +65,10 @@ test("equity soma o resultado em aberto pelo último preço", () => {
   const a = emptyAccount(10_000);
   openFill(a, { symbol: "X", side: "Buy", qty: 10, price: 100, maker: true, time: 0 });
   assert.ok(Math.abs(equityOf(a, { X: 103 }) - (a.cash + 30)) < 1e-9);
+});
+
+test("limitada que já cruza no envio: nunca executa pior que o limite", () => {
+  assert.equal(crossFillPrice(0.2828, "Sell", 0.2828), 0.2828); // antes saía 0,28274344
+  assert.equal(crossFillPrice(100, "Buy", 100), 100);
+  assert.ok(Math.abs(crossFillPrice(101, "Sell", 100) - 101 * (1 - FEES.slipPct / 100)) < 1e-9); // preço melhor: fica com ele
 });

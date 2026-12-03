@@ -216,6 +216,12 @@ export async function placeMarketOrder({ symbol, side, qty }) {
   return { orderId: `paper-${++a.seq}` };
 }
 
+/** Limitada que já cruza ao ser enviada: executa ao preço atual com slippage, mas nunca pior que o limite. */
+export function crossFillPrice(px, side, limit) {
+  const s = slip(px, side);
+  return side === "Buy" ? Math.min(s, limit) : Math.max(s, limit);
+}
+
 export async function placeLimitOrder({ symbol, side, qty, price, stopLoss, takeProfit }) {
   const a = account();
   const now = Date.now();
@@ -226,7 +232,7 @@ export async function placeLimitOrder({ symbol, side, qty, price, stopLoss, take
     createdAt: Math.ceil(now / MIN) * MIN, status: "New", filledQty: 0, avgPrice: null, updatedAt: now };
   if (crosses) {
     // o preço já passou do limite: executa na hora ao preço atual (taker), como na corretora
-    const fill = slip(px, side);
+    const fill = crossFillPrice(px, side, o.price);
     openFill(a, { symbol, side, qty: o.qty, price: fill, maker: false, time: now, stopLoss: o.stopLoss, takeProfit: o.takeProfit });
     Object.assign(o, { status: "Filled", filledQty: o.qty, avgPrice: fill });
   }

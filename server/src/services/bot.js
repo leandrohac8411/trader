@@ -305,6 +305,14 @@ export function cooldownMs(tf, candles = CFG.reentryCooldown) {
   return tfMinutes(tf) * candles * 60_000;
 }
 
+/** Registra o "pulado" uma vez por vela de sinal e motivo (a rodada de 2 em 2 min repetia o mesmo evento a hora toda). */
+function skipOnce(ks, candles, ev) {
+  const tag = `${candles.at(-1)?.ts}|${ev.reason.split(":")[0]}`;
+  if (ks.lastSkipTag === tag) return;
+  ks.lastSkipTag = tag;
+  appendEvent(ev);
+}
+
 export function isFreshSignal({ signal, lastSignal, lastExitTs = 0, now = Date.now(), cd = 0 }) {
   if (signal !== "LONG" && signal !== "SHORT") return false;
   if (lastSignal !== signal) return true; // transição
@@ -538,6 +546,7 @@ export async function tickOnce() {
       s.dayKey = null;
       if (s.paused === "daily-loss") s.paused = false;
       for (const k of Object.values(s.keys || {})) k.pending = null;
+      for (const p of s.pendingCloses || []) p.broker ||= s.broker || "bybit-demo";
     }
     // conta de treino: cria (com o saldo que a demo tinha) e leva ordens/posições até agora
     if (demo.syncAndSave) await demo.syncAndSave({ startEquity: s.dayStartEquity });
@@ -583,10 +592,12 @@ export async function tickOnce() {
         let c = null;
         p.tries = (p.tries || 0) + 1;
         try {
-          const closed = await demo.getClosedPnl({ symbol: p.symbol, limit: 50 });
+          // posição de OUTRA corretora (ex.: a demo antiga): o histórico desta não serve — só as velas
+          const sameBroker = (p.broker || brokerName) === brokerName;
+          const closed = sameBroker ? await demo.getClosedPnl({ symbol: p.symbol, limit: 50 }) : [];
           c = matchClose(closed, p.open);
           if (!c) {
-            const ex = await demo.getExecutions({ symbol: p.symbol, startTime: Math.max(0, (p.open.openedAt || 0) - 5_000), limit: 100 });
+            const ex = sameBroker ? await demo.getExecutions({ symbol: p.symbol, startTime: Math.max(0, (p.open.openedAt || 0) - 5_000), limit: 100 }) : [];
             c = closeFromExecutions(ex, p.open);
             if (!c && Date.now() - p.since > ESTIMATE_AFTER_MS) {
               // velas de 1 min cobrem ~16 h; janelas maiores usam 5 min
@@ -751,11 +762,11 @@ export async function tickOnce() {
                 log.push(`${key}: FECHOU ${tradeLine.reason} netR ${tradeLine.netR} pnl ${tradeLine.pnlUsd}`);
               } else {
                 // A Bybit às vezes demora a publicar o fechamento: tenta de novo nas próximas rodadas.
-                (s.pendingCloses ||= []).push({ symbol, tf, open: { ...ks.open }, since: Date.now() });
+                (s.pendingCloses ||= []).push({ symbol, tf, open: { ...ks.open }, since: Date.now(), broker: brokerName });
                 log.push(`${key}: posição fechou, aguardando o registro da corretora`);
               }
             } catch (e) {
-              (s.pendingCloses ||= []).push({ symbol, tf, open: { ...ks.open }, since: Date.now() });
+              (s.pendingCloses ||= []).push({ symbol, tf, open: { ...ks.open }, since: Date.now(), broker: brokerName });
               log.push(`${key}: erro ao registrar fechamento ${e.message} — tenta de novo`);
             }
             ks.open = null;
@@ -815,13 +826,13 @@ export async function tickOnce() {
           const minRR = limitMode ? 0 : CFG.rr1 ? CFG.rr1 * MIN_LIVE_RR_SHARE : 0;
           if (!entryStillValid({ dir: signal, live: livePrice, stop: a.levels.stop, tp: a.levels.tp1, minRR })) {
             const rr = liveRR({ live: livePrice, stop: a.levels.stop, tp: a.levels.tp1 });
-            appendEvent({ type: "skipped", symbol, tf, dir: signal, reason: Number.isFinite(rr) && rr > 0 ? `entrada atrasada: sobram ${rr.toFixed(2)}R (mínimo ${minRR.toFixed(2)}R)` : "preço já saiu da faixa stop/alvo", price: livePrice, stop: a.levels.stop, tp: a.levels.tp1 });
+            skipOnce(ks, candles, { type: "skipped", symbol, tf, dir: signal, reason: Number.isFinite(rr) && rr > 0 ? `entrada atrasada: sobram ${rr.toFixed(2)}R (mínimo ${minRR.toFixed(2)}R)` : "preço já saiu da faixa stop/alvo", price: livePrice, stop: a.levels.stop, tp: a.levels.tp1 });
             log.push(`${key}: sinal ${signal} na vela fechada, mas no preço atual (${livePrice}) ${Number.isFinite(rr) && rr > 0 ? `sobram só ${rr.toFixed(2)}R (mínimo ${minRR.toFixed(2)}R)` : "já saiu da faixa stop/alvo"}`);
             ks.lastSignal = signal;
             continue;
           }
           if (CFG.minAdx > 0 && Number.isFinite(adxNow) && adxNow < CFG.minAdx) {
-            appendEvent({ type: "skipped", symbol, tf, dir: signal, reason: `mercado parado: ADX ${adxNow.toFixed(0)} abaixo de ${CFG.minAdx}`, price: livePrice, stop: a.levels.stop, tp: a.levels.tp1 });
+            skipOnce(ks, candles, { type: "skipped", symbol, tf, dir: signal, reason: `mercado parado: ADX ${adxNow.toFixed(0)} abaixo de ${CFG.minAdx}`, price: livePrice, stop: a.levels.stop, tp: a.levels.tp1 });
             log.push(`${key}: sinal ${signal} pulado — mercado parado (ADX ${adxNow.toFixed(1)})`);
             ks.lastSignal = signal; // como no teste: sinal em mercado parado não vira entrada depois
             continue;
@@ -829,7 +840,7 @@ export async function tickOnce() {
           s.recentOpens = (s.recentOpens || []).filter((r) => Date.now() - r.ts < SAME_DIR_WINDOW_MS);
           if (sameDirBlocked({ recent: s.recentOpens, dir: signal, max: CFG.maxSameDirPerHour })) {
             const nDir = s.recentOpens.filter((r) => r.dir === signal).length;
-            appendEvent({ type: "skipped", symbol, tf, dir: signal, reason: `já entrou em ${nDir} ${signal === "LONG" ? "compras" : "vendas"} na última hora (máximo ${CFG.maxSameDirPerHour}): mercado se mexendo junto`, price: livePrice, stop: a.levels.stop, tp: a.levels.tp1 });
+            skipOnce(ks, candles, { type: "skipped", symbol, tf, dir: signal, reason: `já entrou em ${nDir} ${signal === "LONG" ? "compras" : "vendas"} na última hora (máximo ${CFG.maxSameDirPerHour}): mercado se mexendo junto`, price: livePrice, stop: a.levels.stop, tp: a.levels.tp1 });
             log.push(`${key}: sinal ${signal} pulado — ${nDir} entradas na mesma direção na última hora`);
             ks.lastSignal = signal; // como no teste: o sinal pulado não volta depois como entrada atrasada
             continue;

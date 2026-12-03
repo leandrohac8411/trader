@@ -460,6 +460,23 @@ export function isRecordedTrade(t) {
   return !(t && t.exit == null && t.reason === "unknown");
 }
 
+/** Tira dos trades e dos eventos as linhas que `bad` marcar; devolve o que saiu (com o arquivo de origem). */
+export function removeRecords(bad) {
+  const removed = [];
+  for (const [file, name] of [[TRADES_FILE, "trades"], [EVENTS_FILE, "events"]]) {
+    if (!existsSync(file)) continue;
+    const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+    const keep = [];
+    for (const l of lines) {
+      let x = null;
+      try { x = JSON.parse(l); } catch { /* linha estranha: fica */ }
+      if (x && bad(x)) removed.push({ file: name, ...x }); else keep.push(l);
+    }
+    if (keep.length !== lines.length) writeFileSync(file, keep.join("\n") + (keep.length ? "\n" : ""));
+  }
+  return removed;
+}
+
 function appendTrade(t) {
   ensureDir();
   appendFileSync(TRADES_FILE, JSON.stringify(t) + "\n");
@@ -547,6 +564,13 @@ export async function tickOnce() {
       if (s.paused === "daily-loss") s.paused = false;
       for (const k of Object.values(s.keys || {})) k.pending = null;
       for (const p of s.pendingCloses || []) p.broker ||= s.broker || "bybit-demo";
+    }
+    // Correção única (03/12/2026): o fechamento "late" da ADA da demo antiga foi montado com as execuções
+    // da conta de treino (+US$ 1.635 que não existiram). Tira dos trades e dos eventos; guarda o que saiu.
+    if (!s.fixedAdaLate) {
+      s.removedRecords = [...(s.removedRecords || []), ...removeRecords((x) => x?.symbol === "ADAUSDT" && x.entry === 0.1455 && x.closedAt === 1796299800000)];
+      s.fixedAdaLate = true;
+      log.push("correção: fechamento falso da ADA antiga removido do histórico");
     }
     // conta de treino: cria (com o saldo que a demo tinha) e leva ordens/posições até agora
     if (demo.syncAndSave) await demo.syncAndSave({ startEquity: s.dayStartEquity });

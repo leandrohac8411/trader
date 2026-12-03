@@ -431,3 +431,15 @@ test("adoptPositions não adota a posição que nasceu da nossa ordem limitada",
   assert.equal(adopted.length, 0);
   assert.equal(state.keys["ETHUSDT|60"].open, null);
 });
+
+test("removeRecords tira só a linha marcada dos eventos e devolve o que saiu", async () => {
+  const { appendEvent, readEvents, removeRecords } = await import("../src/services/bot.js");
+  appendEvent({ type: "closed", symbol: "ZZTEST", entry: 1, closedAt: 42 });
+  appendEvent({ type: "closed", symbol: "ZZTEST", entry: 2, closedAt: 42 });
+  const out = removeRecords((x) => x.symbol === "ZZTEST" && x.entry === 1);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].file, "events");
+  const left = readEvents(0).filter((e) => e.symbol === "ZZTEST");
+  assert.deepEqual(left.map((e) => e.entry), [2]);
+  removeRecords((x) => x.symbol === "ZZTEST");
+});

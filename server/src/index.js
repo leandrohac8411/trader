@@ -544,6 +544,25 @@ app.post("/api/bot/pause", (req, res) => {
   res.json({ paused: bot.setPaused("manual") });
 });
 
+// Fechar AGORA uma posição do bot (botão do painel). Espera a rodada do bot terminar, relê os dados e grava antes de soltar a trava.
+app.post("/api/bot/close", async (req, res) => {
+  if (!bot.CFG.enabled) return res.status(400).json({ error: "bot desligado" });
+  if (!botTokenOk(req)) return res.status(401).json({ error: "token inválido" });
+  const symbol = String(req.body?.symbol || "").toUpperCase();
+  if (!bot.CFG.symbols.includes(symbol)) return res.status(400).json({ error: "ativo inválido" });
+  for (let i = 0; i < 12; i++) {
+    const out = await withLock("tick", 60, async () => {
+      if (isRedis()) await hydrate();
+      try { return { ok: true, trade: await bot.manualClose(symbol) }; }
+      catch (e) { return { ok: false, status: e.status || 502, error: e.status ? e.message : "Não foi possível fechar agora." }; }
+      finally { if (isRedis()) await persist(); }
+    });
+    if (out.ran) return out.value.ok ? res.json(out.value) : res.status(out.value.status).json({ error: out.value.error });
+    await new Promise((r) => setTimeout(r, 2500));
+  }
+  res.status(503).json({ error: "O bot está no meio de uma rodada. Tente de novo em um minuto." });
+});
+
 app.post("/api/bot/resume", (req, res) => {
   if (!bot.CFG.enabled) return res.status(400).json({ error: "bot desligado" });
   if (!botTokenOk(req)) return res.status(401).json({ error: "token inválido" });
@@ -556,6 +575,8 @@ app.all("/api/bot/tick", async (req, res) => {
   const key = req.get("x-tick-key") || String(req.query.key || "");
   if (!TICK_SECRET || !key || !safeEqual(key, TICK_SECRET)) return res.status(401).json({ error: "chave do tick inválida" });
   const out = await withLock("tick", 280, async () => {
+    // relê o que mudou enquanto esperava a trava (ex.: um fechamento manual pelo painel)
+    if (isRedis()) await hydrate();
     let b, o;
     try { b = await bot.tickOnce(); } catch { b = { failed: true }; }
     try { o = await office.cycle(); } catch { o = { failed: true }; }
@@ -584,8 +605,17 @@ const office = createOffice({
     const s = bot.loadState();
     const [equity, positions] = await Promise.all([demoEquity(), demoPositions()]);
     return { equity: round(equity, 2), dayStartEquity: round(s.dayStartEquity || equity, 2), paused: s.paused || false,
-      dryRun: bot.CFG.dryRun, positions: positions.map(p => ({ symbol: p.symbol, side: p.side, size: p.size, entry: p.entry,
-        unrealisedPnl: round(p.unrealisedPnl, 2), markPrice: p.markPrice, stopLoss: p.stopLoss, takeProfit: p.takeProfit })) };
+      dryRun: bot.CFG.dryRun, positions: positions.map(p => {
+        // em R: quanto está ganhando/perdendo em relação ao risco inicial, quanto falta para o alvo e para o empate
+        const o = Object.entries(s.keys || {}).find(([k, v]) => k.split('|')[0] === p.symbol && v.open)?.[1]?.open;
+        const stop0 = o ? (o.stop0 ?? o.stop) : null, risk = o ? Math.abs(o.entry - stop0) : 0;
+        const dir = p.side === 'Buy' ? 1 : -1;
+        const r = risk > 0 && Number.isFinite(p.markPrice) ? round(dir * (p.markPrice - o.entry) / risk, 2) : null;
+        return { symbol: p.symbol, side: p.side, size: p.size, entry: p.entry,
+          unrealisedPnl: round(p.unrealisedPnl, 2), markPrice: p.markPrice, stopLoss: p.stopLoss, takeProfit: p.takeProfit,
+          bot: !!o, r, targetR: risk > 0 && o.tp ? round(Math.abs(o.tp - o.entry) / risk, 2) : null,
+          beAtR: bot.CFG.breakevenAtR || null, beMoved: !!o?.beMoved };
+      }) };
   },
   // Escola: 1.000 velas do período do aluno (1h ou 4h) + período maior alinhado pelo FECHAMENTO (sem lookahead).
   loadSchoolInputs: async (symbol, interval = '60') => {

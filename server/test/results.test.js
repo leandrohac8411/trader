@@ -64,3 +64,18 @@ test("computeResults conta só a rodada atual (trades abertos antes de 'since' f
   assert.equal(r.since, "2026-11-11T00:00:00.000Z");
   assert.equal(computeResults(trades, { since: null }).n, 4);
 });
+
+test("manualVsBot separa os trades do bot e compara o manual com o que o bot teria feito", async () => {
+  const { manualVsBot } = await import("../src/services/results.js");
+  const trades = [{ netR: 2, openedAt: 1 }, { netR: -1, openedAt: 2 }, { netR: 1.2, manual: true, openedAt: 3 }];
+  const shadows = [{ symbol: "LINK", manualR: 1.2, wouldR: 2 }, { symbol: "SOL", manualR: 0.8, wouldR: -1 }, { symbol: "BNB", manualR: 0.5, wouldR: null }];
+  const out = manualVsBot(trades, shadows);
+  assert.equal(out.bot.n, 2);
+  assert.equal(out.bot.avgR, 0.5);
+  assert.equal(out.manual.n, 3);
+  assert.equal(out.manual.compared, 2);
+  assert.equal(out.manual.waiting, 1);
+  assert.equal(out.manual.diffR, 1);
+  assert.equal(out.manual.helped, 1);
+  assert.equal(out.manual.hurt, 1);
+});

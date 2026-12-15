@@ -55,6 +55,34 @@ export function reachedBreakeven({ side, entry, stop0, candles, openedAt, atR })
 
 export const PENDING_CLOSE_MS = 24 * 3_600_000;
 
+/**
+ * O que o bot teria feito se você não tivesse fechado na mão: segue as velas depois do fechamento
+ * até o stop ou o alvo (com o stop no empate em `beAtR`, como no bot). Vela que toca os dois = stop.
+ * Devolve { r, exit, at } em R (taxa estimada incluída) ou null se ainda não decidiu.
+ */
+export function shadowOutcome(candles, sh, { beAtR = null, feePct = 0.055 } = {}) {
+  const long = sh.side === "Buy";
+  const stop0 = sh.stop0 ?? sh.stop;
+  const risk = Math.abs(sh.entry - stop0);
+  if (!(risk > 0) || !Number.isFinite(sh.tp)) return null;
+  let stop = sh.stop, be = !!sh.beMoved;
+  const list = [...(candles || [])].sort((a, b) => a.ts - b.ts);
+  const step = list.length > 1 ? list[1].ts - list[0].ts : 300_000;
+  for (const c of list) {
+    if (c.ts + step <= sh.closedAt) continue;
+    const hitStop = long ? c.low <= stop : c.high >= stop;
+    const hitTp = long ? c.high >= sh.tp : c.low <= sh.tp;
+    if (hitStop || hitTp) {
+      const exit = hitStop ? stop : sh.tp;
+      const gross = (long ? exit - sh.entry : sh.entry - exit) / risk;
+      const feesR = ((sh.entry + exit) * feePct / 100) / risk;
+      return { r: Number((gross - feesR).toFixed(3)), exit, at: c.ts + step, reason: hitStop ? (be ? "be" : "stop") : "tp" };
+    }
+    if (beAtR && !be && (long ? c.high - sh.entry : sh.entry - c.low) >= beAtR * risk) { stop = sh.entry; be = true; }
+  }
+  return null;
+}
+
 /** O fechamento da corretora que corresponde a esta posição (o mais recente depois da abertura). */
 export function matchClose(closed, open) {
   const qty = Number(open?.qty);
@@ -460,6 +488,44 @@ export function isRecordedTrade(t) {
   return !(t && t.exit == null && t.reason === "unknown");
 }
 
+/**
+ * Fechamento MANUAL pedido por você no painel (conta de treino ou demo). Fecha a mercado, registra o trade
+ * marcado como manual e guarda o "e se" para comparar com o que o bot teria feito.
+ */
+export async function manualClose(symbol) {
+  const s = loadState();
+  const found = Object.entries(s.keys || {}).find(([k, v]) => k.split("|")[0] === symbol && v.open);
+  if (!found) throw Object.assign(new Error("O bot não tem posição aberta nesse ativo."), { status: 404 });
+  const [key, ks] = found;
+  const tf = key.split("|")[1];
+  const positions = await demo.getPositions();
+  if (!positions.some((p) => p.symbol === symbol)) {
+    throw Object.assign(new Error("A posição já fechou sozinha (stop ou alvo). O bot registra na próxima rodada."), { status: 409 });
+  }
+  const open = { ...ks.open };
+  await demo.closeMarket({ symbol });
+  let tradeLine = null;
+  try {
+    const c = await findClose(demo, symbol, open);
+    if (c) tradeLine = { ...closeTradeLine({ symbol, tf, open, c }), reason: "manual", manual: true };
+  } catch { /* registra depois */ }
+  if (tradeLine) {
+    appendTrade(tradeLine);
+    appendEvent({ type: "closed", ...tradeLine });
+  } else {
+    (s.pendingCloses ||= []).push({ symbol, tf, open, since: Date.now(), broker: brokerName, manual: true });
+  }
+  const now = Date.now();
+  (s.manualShadow ||= []).push({ symbol, tf, side: open.side, entry: open.entry, stop: open.stop, stop0: open.stop0 ?? null, beMoved: !!open.beMoved,
+    tp: open.tp, qty: open.qty, riskUsd: open.riskUsd, openedAt: open.openedAt, closedAt: tradeLine?.closedAt || now,
+    manualR: tradeLine?.netR ?? null, manualPnlUsd: tradeLine?.pnlUsd ?? null, wouldR: null });
+  s.manualShadow = s.manualShadow.slice(-200);
+  ks.open = null;
+  ks.lastExitTs = now;
+  saveState(s);
+  return tradeLine || { symbol, pending: true };
+}
+
 /** Tira dos trades e dos eventos as linhas que `bad` marcar; devolve o que saiu (com o arquivo de origem). */
 export function removeRecords(bad) {
   const removed = [];
@@ -636,7 +702,8 @@ export async function tickOnce() {
           }
         } catch (e) { p.error = String(e.message || e).slice(0, 200); }
         if (c) {
-          const tradeLine = closeTradeLine({ symbol: p.symbol, tf: p.tf, open: p.open, c });
+          const tradeLine = { ...closeTradeLine({ symbol: p.symbol, tf: p.tf, open: p.open, c }), ...(p.manual ? { reason: "manual", manual: true } : {}) };
+          if (p.manual) for (const sh of s.manualShadow || []) if (sh.symbol === p.symbol && sh.openedAt === p.open.openedAt) sh.manualR = tradeLine.netR;
           appendTrade(tradeLine);
           appendEvent({ type: "closed", late: true, ...tradeLine });
           log.push(`${p.symbol}|${p.tf}: fechamento encontrado depois — ${tradeLine.reason} pnl ${tradeLine.pnlUsd}`);
@@ -647,6 +714,28 @@ export async function tickOnce() {
         } else still.push(p);
       }
       s.pendingCloses = still;
+    }
+    // fechamentos manuais: o que o bot teria feito (até 2 por rodada, velas de 5 min)
+    let shadowChecks = 0;
+    for (const sh of s.manualShadow || []) {
+      if (sh.wouldR != null || shadowChecks >= 2) continue;
+      shadowChecks++;
+      try {
+        const candles = await getKlines({ symbol: sh.symbol, interval: "5", limit: 1000, start: sh.checkedTo || sh.closedAt - 300_000 });
+        const out = shadowOutcome(candles, sh, { beAtR: CFG.breakevenAtR });
+        if (out) {
+          Object.assign(sh, { wouldR: out.r, wouldExit: out.exit, wouldAt: out.at, wouldReason: out.reason });
+          log.push(`${sh.symbol}: fechado na mão em ${sh.manualR}R — o bot teria feito ${out.r}R (${out.reason})`);
+        } else if (candles.length) {
+          // continua de onde parou na próxima rodada (sem perder o stop no empate)
+          const last = candles.reduce((m, c) => Math.max(m, c.ts), 0);
+          const long = sh.side === "Buy", risk = Math.abs(sh.entry - (sh.stop0 ?? sh.stop));
+          if (CFG.breakevenAtR && !sh.beMoved && candles.some((c) => (long ? c.high - sh.entry : sh.entry - c.low) >= CFG.breakevenAtR * risk)) {
+            sh.stop0 ??= sh.stop; sh.stop = sh.entry; sh.beMoved = true;
+          }
+          if (candles.length >= 999) sh.checkedTo = last;
+        }
+      } catch { /* tenta na próxima rodada */ }
     }
     // conta posições REAIS na corretora, não só o que está no nosso estado
     let openCount = Math.max(positions.length, Object.values(s.keys).filter((k) => k.open || k.pending).length);

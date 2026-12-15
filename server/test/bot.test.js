@@ -443,3 +443,24 @@ test("removeRecords tira só a linha marcada dos eventos e devolve o que saiu", 
   assert.deepEqual(left.map((e) => e.entry), [2]);
   removeRecords((x) => x.symbol === "ZZTEST");
 });
+
+test("shadowOutcome: o que o bot teria feito depois do fechamento manual", async () => {
+  const { shadowOutcome } = await import("../src/services/bot.js");
+  const M = 300_000;
+  const c = (k, h, l) => ({ ts: k * M, open: 100, high: h, low: l, close: 100 });
+  const sh = { side: "Buy", entry: 100, stop: 95, tp: 110, closedAt: 2 * M };
+  // velas antes do fechamento não contam; depois bate o alvo
+  const tp = shadowOutcome([c(1, 200, 0), c(2, 104, 99), c(3, 111, 100)], sh);
+  assert.equal(tp.reason, "tp");
+  assert.ok(tp.r > 1.9 && tp.r < 2);
+  // tocar os dois na mesma vela = stop
+  assert.equal(shadowOutcome([c(2, 111, 94)], sh).reason, "stop");
+  // andou 1,5R (107,5) e voltou: com o empate, sai na entrada (~0R), não no stop
+  const be = shadowOutcome([c(2, 108, 99), c(3, 101, 94)], sh, { beAtR: 1.5 });
+  assert.equal(be.reason, "be");
+  assert.ok(Math.abs(be.r) < 0.1);
+  // sem decisão ainda
+  assert.equal(shadowOutcome([c(2, 104, 99)], sh), null);
+  // venda
+  assert.equal(shadowOutcome([c(2, 101, 89)], { side: "Sell", entry: 100, stop: 105, tp: 90, closedAt: 2 * M }).reason, "tp");
+});

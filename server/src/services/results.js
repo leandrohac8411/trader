@@ -100,3 +100,28 @@ export function computeResults(trades = [], { minSample = MIN_SAMPLE, since = nu
     })),
   };
 }
+
+/**
+ * Placar "bot sozinho × com a sua mão". `shadows` = fechamentos manuais com o que o bot teria feito (wouldR).
+ * Só compara o que já tem as duas respostas; o resto aparece como "esperando".
+ */
+export function manualVsBot(trades = [], shadows = [], { since = null } = {}) {
+  const sinceTs = since ? Date.parse(since) : 0;
+  const auto = trades.filter((t) => !t.manual && Number.isFinite(Number(t.netR)) && (!sinceTs || (t.openedAt || t.closedAt || 0) >= sinceTs));
+  const sumR = auto.reduce((s, t) => s + Number(t.netR), 0);
+  const done = shadows.filter((x) => Number.isFinite(x.manualR) && Number.isFinite(x.wouldR));
+  const manualR = done.reduce((s, x) => s + x.manualR, 0);
+  const wouldR = done.reduce((s, x) => s + x.wouldR, 0);
+  return {
+    bot: { n: auto.length, avgR: round(auto.length ? sumR / auto.length : 0, 3), sumR: round(sumR, 2) },
+    manual: {
+      n: shadows.length, compared: done.length, waiting: shadows.length - done.length,
+      manualR: round(manualR, 2), wouldR: round(wouldR, 2),
+      // positivo = fechar na mão rendeu mais que deixar o bot seguir
+      diffR: round(manualR - wouldR, 2),
+      helped: done.filter((x) => x.manualR > x.wouldR).length,
+      hurt: done.filter((x) => x.manualR < x.wouldR).length,
+      recent: shadows.slice(-5).reverse().map((x) => ({ symbol: x.symbol, closedAt: x.closedAt, manualR: x.manualR ?? null, wouldR: x.wouldR ?? null })),
+    },
+  };
+}

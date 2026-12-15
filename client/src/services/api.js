@@ -128,3 +128,5 @@ export const getBotWatch = () => API.get("/api/bot/watch", { retries: 1, timeout
 export const getBotLog = (limit = 80) => API.get(`/api/bot/log?limit=${limit}`, { retries: 1 });
 export const botPause = () => API.post("/api/bot/pause");
 export const botResume = () => API.post("/api/bot/resume");
+// Fecha AGORA a posição do bot nesse ativo (pode esperar a rodada do bot terminar)
+export const botClose = (symbol) => API.post("/api/bot/close", { symbol }, { timeout: 60000 });

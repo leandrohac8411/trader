@@ -266,9 +266,10 @@ export async function setTradingStop({ symbol, stopLoss, takeProfit }) {
 }
 
 export async function closeMarket({ symbol }) {
-  const a = account();
+  // leva até agora antes: se o stop ou o alvo bateu nos últimos minutos, vale ele, não o preço de agora
+  const a = await sync(account());
   const p = a.positions[symbol];
-  if (!p) return null;
+  if (!p) { saveAccount(a); return null; }
   const px = await lastPrice(symbol);
   closeFill(a, { symbol, price: slip(px, p.side, -1), time: Date.now(), reason: "manual" });
   saveAccount(a);

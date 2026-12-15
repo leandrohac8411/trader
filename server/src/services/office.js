@@ -5,7 +5,7 @@ import { createMarketMonitor } from './market-monitor.js';
 import { computeTraderMood } from './crew.js';
 import { computeLadder, computeGoal, computeAchievements } from './game.js';
 import { createSchool, SCHOOL_BASE } from './school.js';
-import { computeResults, RESULTS_SINCE } from './results.js';
+import { computeResults, manualVsBot, RESULTS_SINCE } from './results.js';
 
 export const TEAM = [
   { id: 'ceo', name: 'Arthur', role: 'CEO', color: '#e6ad63', task: 'Consolida resultados e incidentes.', action: 'Preparar relatório' },
@@ -115,6 +115,7 @@ export function createOffice({ bot, analyze, backtest, chat, aiEnabled, loadScho
       game: gameState(trades, state, bot.CFG),
       // Resultado da conta demo: todos os trades encerrados registrados pelo bot.
       results: computeResults(bot.readTrades(0), { since: process.env.BOT_RESULTS_SINCE || RESULTS_SINCE }),
+      manualVsBot: manualVsBot(bot.readTrades(0), bot.loadState().manualShadow || [], { since: process.env.BOT_RESULTS_SINCE || RESULTS_SINCE }),
       school: school ? school.snapshot() : null,
       scheduler: schedulerState(),
       // Propostas do bot e a decisão do Ricardo (registro local do bot).
@@ -201,9 +202,9 @@ export function createOffice({ bot, analyze, backtest, chat, aiEnabled, loadScho
   router.get('/snapshot', (_req,res) => res.json({ data: snapshot() }));
   // Saldo e posições ao vivo da conta demo (só leitura). Erros do provedor não são repassados.
   let deskCache = null;
-  router.get('/desk', async (_req,res)=>{
+  router.get('/desk', async (req,res)=>{
     if (!deskStatus || !bot.CFG.enabled) return res.json({ data:{ enabled:false } });
-    if (deskCache && Date.now()-deskCache.at < 15_000) return res.json({ data:deskCache.value });
+    if (deskCache && !req.query.fresh && Date.now()-deskCache.at < 15_000) return res.json({ data:deskCache.value });
     try { const value = { enabled:true, ...(await withDeadline(deskStatus(), 15_000)), at:new Date().toISOString() };
       deskCache = { at:Date.now(), value }; res.json({ data:value }); }
     catch { res.status(502).json({ error:'Não foi possível consultar a conta demo agora.' }); }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import OfficeScene from './OfficeScene.jsx';
 import { CAMERAS } from './createOfficeScene.js';
 import { useDesk, PositionTrack } from './DemoDesk.jsx';
-import { getKlines } from '../services/api.js';
+import { getKlines, botClose } from '../services/api.js';
 import { Coin } from './coins.jsx';
 import useTickers from './useTickers.js';
 
@@ -180,7 +180,23 @@ function PerformanceCard({ results }) {
   </Card>;
 }
 
-function DistributionCard({ results }) {
+const fmtR = v => typeof v === 'number' ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}R` : '—';
+
+// Placar: o bot sozinho × as posições que você fechou na mão (comparadas com o que o bot teria feito)
+function ManualScore({ mv }) {
+  if (!mv) return null;
+  const m = mv.manual;
+  return <div className="v2-manual">
+    <div><span>Bot sozinho</span><b>{mv.bot.n} trades · {fmtR(mv.bot.avgR)}/trade</b></div>
+    {m.n ? <>
+      <div><span>Fechados por você</span><b>{m.n}{m.waiting ? ` (${m.waiting} esperando)` : ''}</b></div>
+      {m.compared > 0 && <div><span>Você fez × bot faria</span><b className={m.diffR > 0 ? 'up' : m.diffR < 0 ? 'down' : ''}>{fmtR(m.manualR)} × {fmtR(m.wouldR)}</b></div>}
+      {m.compared > 0 && <p className="v2-muted">{m.diffR > 0 ? `Fechar na mão rendeu ${fmtR(m.diffR)} a mais` : m.diffR < 0 ? `Fechar na mão custou ${fmtR(-m.diffR)}` : 'Empate até agora'} · ajudou {m.helped}, atrapalhou {m.hurt}</p>}
+    </> : <p className="v2-muted">Nenhum fechamento manual ainda.</p>}
+  </div>;
+}
+
+function DistributionCard({ results, mv }) {
   const n = results?.n || 0, w = results?.wins || 0, l = results?.losses || 0;
   const r = 34, c = 2 * Math.PI * r, wl = n ? (w / n) * c : 0;
   return <Card className="v2-dist" title="Distribuição de trades">
@@ -192,18 +208,49 @@ function DistributionCard({ results }) {
       </svg>
       <ul><li><i className="win" />{w} ganhos <span>({n ? pct(w / n * 100) : '0%'})</span></li><li><i className="loss" />{l} perdas <span>({n ? pct(l / n * 100) : '0%'})</span></li></ul>
     </div>
+    <ManualScore mv={mv} />
   </Card>;
 }
 
-function OpenPnlCard({ desk }) {
+// "faltam 0,7R para o alvo · empate garantido" — o caminho do trade em R
+function rLine(p) {
+  if (p.r == null || !p.targetR) return null;
+  const toTp = p.targetR - p.r;
+  const be = p.beMoved ? 'empate garantido' : p.beAtR ? `empate em ${fmtR(p.beAtR)}` : null;
+  return [`alvo ${fmtR(p.targetR)}`, toTp > 0 ? `faltam ${fmtR(toTp).replace('+', '')}` : null, be].filter(Boolean).join(' · ');
+}
+
+function OpenPnlCard({ desk, onClosed }) {
   const ps = desk?.positions || [];
+  const [ask, setAsk] = useState(null), [busy, setBusy] = useState(null), [msg, setMsg] = useState(null);
   const max = Math.max(1, ...ps.map(p => Math.abs(p.unrealisedPnl || 0)));
   const total = ps.reduce((s, p) => s + (p.unrealisedPnl || 0), 0);
+  const close = async p => {
+    setBusy(p.symbol); setMsg(null);
+    try {
+      const out = await botClose(p.symbol);
+      const t = out.trade;
+      setMsg({ ok: true, text: t?.pending ? `${coin(p.symbol)} fechada; o resultado entra no histórico em instantes.`
+        : `${coin(p.symbol)} fechada em ${fmtR(t?.netR)} (${usd(t?.pnlUsd, true)}). Vou comparar com o que o bot teria feito.` });
+      onClosed?.();
+    } catch (e) { setMsg({ ok: false, text: e.message || 'Não foi possível fechar agora.' }); }
+    finally { setBusy(null); setAsk(null); }
+  };
   return <Card className="v2-openpnl" title="Resultado em aberto" sub={ps.length ? `${ps.length} posições · ainda não realizado` : ''}
     action={ps.length ? <b className={total >= 0 ? 'up' : 'down'}>{usd(total, true)}</b> : null}>
-    {ps.length ? <ul>{ps.map(p => <li key={p.symbol}><span>{coin(p.symbol)}</span>
+    {ps.length ? <ul>{ps.map(p => <li key={p.symbol} className={ask === p.symbol ? 'asking' : ''}>
+      <span>{coin(p.symbol)}</span>
       <span className="bar"><i className={p.unrealisedPnl >= 0 ? 'up' : 'down'} style={{ width: `${Math.abs(p.unrealisedPnl || 0) / max * 100}%` }} /></span>
-      <b className={p.unrealisedPnl >= 0 ? 'up' : 'down'}>{usd(p.unrealisedPnl, true)}</b></li>)}</ul> : <p className="v2-empty">Sem posições abertas.</p>}
+      <b className={p.unrealisedPnl >= 0 ? 'up' : 'down'}>{usd(p.unrealisedPnl, true)}</b>
+      {p.bot ? <button type="button" className="v2-close" disabled={!!busy} onClick={() => setAsk(ask === p.symbol ? null : p.symbol)} aria-label={`Fechar ${coin(p.symbol)}`}>Fechar</button> : <span />}
+      {p.r != null && <small className="v2-rline"><b className={p.r >= 0 ? 'up' : 'down'}>{fmtR(p.r)}</b> {rLine(p)}</small>}
+      {ask === p.symbol && <div className="v2-confirm">
+        <p>Fechar <b>{coin(p.symbol)}</b> agora em <b>{fmtR(p.r)}</b> ({usd(p.unrealisedPnl, true)})?{p.targetR ? ` O alvo é ${fmtR(p.targetR)}.` : ''} Fica marcado como fechamento seu e comparado com o que o bot teria feito.</p>
+        <div><button type="button" className="yes" disabled={!!busy} onClick={() => close(p)}>{busy === p.symbol ? 'Fechando…' : 'Fechar agora'}</button>
+          <button type="button" disabled={!!busy} onClick={() => setAsk(null)}>Deixar o bot</button></div>
+      </div>}
+    </li>)}</ul> : <p className="v2-empty">Sem posições abertas.</p>}
+    {msg && <p className={`v2-closemsg ${msg.ok ? 'ok' : 'bad'}`}>{msg.text}</p>}
   </Card>;
 }
 
@@ -223,7 +270,7 @@ function RiskCard({ snapshot, desk }) {
 
 // ── Página ────────────────────────────────────────────────────────────────
 export default function DashboardV2({ agents, snapshot, connected, selected, onSelect, reduced, sceneRef, cam, onCamera }) {
-  const { desk } = useDesk(connected);
+  const { desk, reload } = useDesk(connected);
   const [symbol, setSymbol] = useState('BTCUSDT');
   // a faixa de cotações manda a moeda clicada para o gráfico
   useEffect(() => {
@@ -253,8 +300,8 @@ export default function DashboardV2({ agents, snapshot, connected, selected, onS
     <ChartCard symbol={symbol} onSymbol={setSymbol} connected={connected} />
     <SignalsCard snapshot={snapshot} desk={desk} />
     <PerformanceCard results={snapshot?.results} />
-    <DistributionCard results={snapshot?.results} />
-    <OpenPnlCard desk={desk} />
+    <DistributionCard results={snapshot?.results} mv={snapshot?.manualVsBot} />
+    <OpenPnlCard desk={desk} onClosed={reload} />
     <RiskCard snapshot={snapshot} desk={desk} />
   </div>;
 }

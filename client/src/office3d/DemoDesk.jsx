@@ -10,19 +10,19 @@ const REASON = { tp: 'Alvo', stop: 'Stop', unknown: '?' };
 
 // Live balance and positions come from the demo account (read-only route, cached 15 s).
 export function useDesk(enabled) {
-  const [desk, setDesk] = useState(null), [error, setError] = useState('');
+  const [desk, setDesk] = useState(null), [error, setError] = useState(''), [nonce, setNonce] = useState(0);
   useEffect(() => {
     if (!enabled) return undefined;
     let alive = true;
     const load = async () => {
-      try { const j = await API.get('/api/office/desk'); if (alive) { setDesk(j.data); setError(''); } }
+      try { const j = await API.get(`/api/office/desk${nonce ? '?fresh=1' : ''}`); if (alive) { setDesk(j.data); setError(''); } }
       catch { if (alive) setError('Não foi possível consultar a conta demo agora.'); }
     };
     load();
     const timer = setInterval(() => { if (!document.hidden) load(); }, 30_000);
     return () => { alive = false; clearInterval(timer); };
-  }, [enabled]);
-  return { desk, error };
+  }, [enabled, nonce]);
+  return { desk, error, reload: () => setNonce(n => n + 1) };
 }
 
 function Curve({ points }) {

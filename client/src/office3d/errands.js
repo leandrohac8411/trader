@@ -170,6 +170,8 @@ const BANTER = [
   ['Alguém viu meu carregador?', 'Na mesa da Sofia, embaixo de três gráficos.'],
   ['Essa água tá gelada?', 'Geladinha. A melhor coisa do escritório.'],
   ['O cachorro roubou meu biscoito de novo.', 'Ele é da segurança. Está fiscalizando.'],
+  ['O Gato dormiu em cima do meu teclado.', 'Pelo menos ele não opera alavancado.'],
+  ['Quem deixou o Gato entrar na copa?', 'Ninguém. Ele que manda aqui.'],
   ['Fim de semana o mercado não para, né?', 'Cripto não tem feriado.'],
   ['Você dormiu bem?', 'Sonhei com vela vermelha.'],
   ['Quem deixou a cafeteira vazia?', 'O Lucas. Sempre o Lucas.'],

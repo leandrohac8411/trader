@@ -31,7 +31,7 @@ Abra http://localhost:5173/#office.
 
 ## Visual (fase A)
 
-Cena 100% procedural em blocos (Three.js), sem modelos externos: o escritório fica na cobertura de um prédio numa cidade noturna. Zonas: Diretoria (Arthur), Pregão com telão (Alice e Lucas), Pesquisa & Auditoria (Sofia e Daniel), Gerência de Risco com painel na parede (Ricardo), Sala de Operações, Lounge com TV e Duke, o cachorro da equipe, andando pelos corredores.
+Cena 100% procedural em blocos (Three.js), sem modelos externos: o escritório fica na cobertura de um prédio numa cidade noturna. Zonas: Diretoria (Arthur), Pregão com telão (Alice e Lucas), Pesquisa & Auditoria (Sofia e Daniel), Gerência de Risco com painel na parede (Ricardo), Sala de Operações, Lounge com TV e Duke, o cachorro da equipe, andando pelos corredores. O Gato (branco com tigrado cinza) dorme no sofá e no pufe, toma sol no tapete do meio, pede petisco na geladeira da copa, chia para o Duke quando ele chega perto e, quando o Lucas vai para o videogame, deita no sofá do lado dele. CAM 12 segue o Gato.
 
 - Personagens articulados (`people.js`): digitam quando consultam, varrem a tela quando monitoram, levam a mão à cabeça quando a consulta falha. Lucas dorme (Zzz…) quando o radar não tem nenhuma entrada válida.
 - Telão do pregão: lucro acumulado e curva dos trades **registrados** pelo bot demo, placar de hoje (V/D) e radar da Alice. Painel de risco: limites reais do `.env` e estado do kill switch. Nada é inventado; sem trades, o telão diz isso.

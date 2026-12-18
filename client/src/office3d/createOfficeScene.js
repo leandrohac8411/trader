@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createKit, makeCanvas, canvasPanel, textSprite, roundRect, rng } from './voxel.js';
-import { LOOKS, buildCharacter, pose, buildDog, createDogWalker } from './people.js';
+import { LOOKS, buildCharacter, pose, buildDog, createDogWalker, buildCat, createCatWalker } from './people.js';
 import { buildSchool } from './school3d.js';
 import logoUrl from './assets/logo-v2.webp';
 import { routeTo, canWalk, facts, reportLines, gossipLines, drinkLine, teachLines, COOLER, MACHINES, TABLE } from './errands.js';
@@ -34,8 +34,9 @@ export const CAMERAS = [
   { id: 'cam09', label: 'LOUNGE', target: [7.6, 0.6, 6.2], offset: [12, 13, 17], zoom: 1.9 },
   { id: 'cam10', label: 'ESCOLA DE TRADERS', target: [-9.2, 1.4, 16.0], offset: [13, 16, 3], zoom: 1.8 },
   { id: 'cam11', label: 'COPA', target: [7.4, 0.8, 13.8], offset: [8, 10, 16], zoom: 2.1 },
+  { id: 'cam12', label: 'GATO', follow: 'cat', offset: [6, 10, 8], zoom: 5 },
 ];
-const TOUR = ['cam02', 'cam06', 'cam05', 'cam03', 'cam07', 'cam10', 'cam11', 'cam09', 'cam04', 'cam08', 'cam01'];
+const TOUR = ['cam02', 'cam06', 'cam05', 'cam03', 'cam07', 'cam12', 'cam10', 'cam11', 'cam09', 'cam04', 'cam08', 'cam01'];
 const FOCUS = { ceo: 'cam03', risk: 'cam04', trader: 'cam05', analyst: 'cam06', scientist: 'cam08', auditor: 'cam08' };
 const TOUR_MS = 7000;
 // De dia (visual 2) não há cidade: a vista geral fica mais perto, como uma maquete.
@@ -163,6 +164,31 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
   dogBubble.sprite.position.set(0, 2.85, 0);
   dog.root.add(dogBubble.sprite);
 
+  // ── Gato, o gato do escritório: dorme no sofá e no pufe, toma sol no tapete, pede petisco na geladeira ──
+  const cat = buildCat(kit);
+  scene.add(cat.root);
+  // tigela dele, do lado da geladeira
+  box(scene, [0.34, 0.08, 0.34], [1.75, 0.04, 12.45], '#4f8fd6');
+  box(scene, [0.24, 0.03, 0.24], [1.75, 0.09, 12.45], '#a86b3c', {}, { shadow: false });
+  const CAT_NODES = [
+    { p: [-0.6, 0, 4.6], stay: 14, pose: 'sun' },            // 0 tapete do meio
+    { p: [1.2, 0, 5.6], stay: 4, pose: 'groom' },
+    { p: [2.6, 0, 6.8] }, { p: [4.4, 0, 7.0] }, { p: [9.0, 0, 7.0] },
+    { p: [9.0, 0.5, 7.9], stay: 32, pose: 'sleep', yaw: Math.PI / 2 }, // 5 sofá
+    { p: [9.0, 0, 7.0] }, { p: [10.3, 0, 6.9] },
+    { p: [10.3, 0.9, 5.8], stay: 26, pose: 'sleep', yaw: -Math.PI / 2 }, // 8 pufe
+    { p: [10.3, 0, 6.9] }, { p: [4.4, 0, 7.0] }, { p: [4.4, 0, 12.6] },
+    { p: [2.2, 0, 12.6], stay: 9, pose: 'sit', yaw: Math.PI, say: 'Miau? 🐟' },  // 12 geladeira
+    { p: [1.75, 0, 12.95], stay: 6, pose: 'groom', yaw: Math.PI }, // tigela
+    { p: [4.4, 0, 12.6] }, { p: [4.4, 0, 7.0] }, { p: [2.6, 0, 6.8] },
+  ];
+  const catBubble = createBubble('GATO', '#a3a9b0');
+  catBubble.sprite.position.set(0, 2.2, 0);
+  cat.root.add(catBubble.sprite);
+  const walkCat = createCatWalker(cat, CAT_NODES, { sofaIndex: 5, onArrive: n => { if (n.say) catBubble.show(n.say, 6000); } });
+  const catPos = new THREE.Vector3();
+  let lastHiss = 0;
+
   // Blinking aviation light on the tallest tower; alarm light above the risk panel.
   const beacon = scene.getObjectByName('beacon');
   const alarm = box(scene, [0.3, 0.3, 0.9], [-11.75, 3.7, 4.4], '#5a1f24', { emissive: '#ff2020', emissiveIntensity: 0 });
@@ -184,7 +210,7 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
   let primed = false, lastMood = null, lastCooldown = false, lastLevel = null, lastGoal = false, lastFull = false;
   const pending = []; // errands asked by real events (trade closed, school graded)
   const byId = id => people.find(p => p.s.id === id);
-  const say = (id, text, ms = 9000) => (id === 'dog' ? dogBubble : byId(id)?.bubble)?.show(text, ms);
+  const say = (id, text, ms = 9000) => (id === 'dog' ? dogBubble : id === 'cat' ? catBubble : byId(id)?.bubble)?.show(text, ms);
   const trader = () => data?.crew?.trader;
   function agentState(id) {
     const agent = data?.agents?.find(a => a.id === id);
@@ -216,7 +242,7 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
       else say('risk', `Desce um degrau: risco ${ladder.riskPct}%.`);
     }
     lastLevel = ladder?.level ?? lastLevel;
-    if (data?.game?.goal?.reached && !lastGoal) { say('ceo', 'Meta batida! (demo)'); say('dog', 'Au! 🎉'); }
+    if (data?.game?.goal?.reached && !lastGoal) { say('ceo', 'Meta batida! (demo)'); say('dog', 'Au! 🎉'); say('cat', 'Miau! 🎉'); }
     lastGoal = !!data?.game?.goal?.reached;
     for (const item of fresh.sort((a, b) => a.ts - b.ts)) {
       const sym = (item.symbol || item.message?.split(' ')[0] || '').replace('USDT', '');
@@ -266,6 +292,8 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
       p.screens.forEach((screen, i) => drawMonitor(screen, monitorContent(p.s, i, data), p.s.color));
     }
     walkDog.guard(mood?.cooldown ? [3.3, 0, -2.9] : null);
+    // Lucas no videogame: o Gato vai dormir no sofá do lado dele
+    walkCat.cuddle(!!mood?.cooldown);
     // Lucas goes to the lounge during the cooldown and comes back when it ends.
     const lucas = byId('trader');
     lucas.wantLounge = !!mood?.cooldown;
@@ -314,7 +342,8 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
   let activeCam = null, anim = null, tourOn = false, tourAt = 0;
   const presetGoal = preset => {
     if (DAY && DAY_CAM[preset.id]) preset = { ...preset, ...DAY_CAM[preset.id] };
-    const target = preset.follow === 'dog' ? dogPos.clone().add(new THREE.Vector3(0, 0.9, 0)) : new THREE.Vector3(...preset.target);
+    const target = preset.follow === 'dog' ? dogPos.clone().add(new THREE.Vector3(0, 0.9, 0))
+      : preset.follow === 'cat' ? catPos.clone().add(new THREE.Vector3(0, 0.6, 0)) : new THREE.Vector3(...preset.target);
     return { target, pos: target.clone().add(new THREE.Vector3(...preset.offset)), zoom: preset.zoom };
   };
   function emitCamera() {
@@ -507,6 +536,14 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
     const t = now / 1000;
 
     dogPos.copy(walkDog(dt, t, motion));
+    catPos.copy(walkCat(dt, t, motion));
+    // o Duke chegou perto demais (e o Gato está acordado no chão)
+    if (motion && catPos.y < 0.05 && walkCat.state() !== 'sleep' && now - lastHiss > 60_000
+      && Math.hypot(catPos.x - dogPos.x, catPos.z - dogPos.z) < 1.3) {
+      lastHiss = now;
+      catBubble.show('Fssss! 😾', 4000);
+      dogBubble.show('Au?', 3000);
+    }
     errandTick(now);
     let gaming = false;
     for (const p of people) {
@@ -523,6 +560,7 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
     }
     school.tick(t, motion);
     dogBubble.tick(now);
+    catBubble.tick(now);
     if (now - tvAt > 90) { tvAt = now; drawTv(tv, t, gaming); }
     vending.glow.material.emissiveIntensity = 0.9 + (motion ? Math.sin(t * 2) * 0.25 : 0);
     if (beacon) beacon.material.emissiveIntensity = Math.sin(t * 3) > 0.6 ? 3 : 0.2;
@@ -568,7 +606,7 @@ export function createOfficeScene(host, { onSelect, onProject, onReady, onError,
 
   return {
     cameras: CAMERAS,
-    debug: () => ({ dog: dogPos.toArray().map(v => +v.toFixed(2)), cooldown: !!trader()?.cooldown,
+    debug: () => ({ dog: dogPos.toArray().map(v => +v.toFixed(2)), cat: catPos.toArray().map(v => +v.toFixed(2)), catState: walkCat.state(), cooldown: !!trader()?.cooldown,
       trader: byId('trader').character.root.position.toArray().map(v => +v.toFixed(2)),
       errands: people.filter(p => p.errand).map(p => ({ id: p.s.id, kind: p.errand.kind, node: p.node, goal: p.goal, arrived: p.errand.arrived })),
       states: Object.fromEntries(people.map(p => [p.s.id, p.state])) }),

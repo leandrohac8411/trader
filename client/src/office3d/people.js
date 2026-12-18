@@ -333,6 +333,135 @@ export function createDogWalker(dog, waypoints, { guardApproach = null } = {}) {
   return step;
 }
 
+// ── Gato, o gato do escritório ─────────────────────────────────────────────
+// Branco com tigrado cinza (manta nas costas, touca com o "M", anéis no rabo), olhos verdes. Frente = +z (como o Duke).
+export function buildCat(kit) {
+  const { box, group } = kit;
+  // branco com o tigrado cinza nas costas, na cabeça e nos anéis do rabo
+  const fur = '#f3f0ea', grey = '#a3a9b0', stripe = '#6e757d', pink = '#e79aa6';
+  const root = new THREE.Group();
+  const body = group(root, [0, 0, 0]);
+  box(body, [0.34, 0.28, 0.66], [0, 0.42, 0], fur);
+  // manta cinza nas costas com listras escuras descendo pelos lados
+  box(body, [0.35, 0.1, 0.5], [0, 0.53, -0.06], grey, {}, { shadow: false });
+  for (const z of [-0.26, -0.12, 0.02, 0.16]) box(body, [0.355, 0.14, 0.05], [0, 0.5, z], stripe, {}, { shadow: false });
+  const head = group(body, [0, 0.62, 0.36]);
+  box(head, [0.36, 0.3, 0.3], [0, 0, 0], fur);
+  // touca cinza com o "M" do tigrado na testa
+  box(head, [0.365, 0.1, 0.305], [0, 0.105, -0.01], grey, {}, { shadow: false });
+  for (const x of [-0.1, 0, 0.1]) box(head, [0.04, 0.09, 0.02], [x, 0.09, 0.15], stripe, {}, { shadow: false });
+  box(head, [0.06, 0.05, 0.03], [0, -0.03, 0.17], pink, {}, { shadow: false });
+  const eyes = [-0.09, 0.09].map(x => box(head, [0.07, 0.07, 0.03], [x, 0.04, 0.16], '#7ac74f', {}, { shadow: false }));
+  const ears = [-1, 1].map(side => {
+    const ear = group(head, [side * 0.12, 0.15, 0]);
+    box(ear, [0.11, 0.14, 0.07], [0, 0.06, 0], grey);
+    box(ear, [0.05, 0.08, 0.02], [0, 0.05, 0.04], pink, {}, { shadow: false });
+    return ear;
+  });
+  const legs = [[-0.1, 0.22], [0.1, 0.22], [-0.1, -0.22], [0.1, -0.22]].map(([x, z], i) => {
+    const leg = group(body, [x, 0.3, z]);
+    box(leg, [0.1, 0.3, 0.1], [0, -0.15, 0], fur);
+    if (i >= 2) box(leg, [0.105, 0.05, 0.105], [0, -0.06, 0], stripe, {}, { shadow: false }); // listra na coxa
+    return leg;
+  });
+  const tail = group(body, [0, 0.5, -0.33]);
+  box(tail, [0.08, 0.08, 0.34], [0, 0, -0.16], fur);
+  for (const z of [-0.08, -0.22]) box(tail, [0.085, 0.085, 0.06], [0, 0, z], grey, {}, { shadow: false });
+  const tip = group(tail, [0, 0, -0.32]);
+  box(tip, [0.08, 0.08, 0.2], [0, 0, -0.09], fur);
+  box(tip, [0.085, 0.085, 0.06], [0, 0, -0.05], grey, {}, { shadow: false });
+  box(tip, [0.085, 0.085, 0.06], [0, 0, -0.17], stripe, {}, { shadow: false });
+  const label = textSprite('Gato 🐾', { w: 300, h: 110, font: '700 52px sans-serif', scale: 0.8 });
+  label.position.set(0, 1.35, 0);
+  root.add(label);
+  const zzz = textSprite('Zzz…', { w: 260, h: 120, font: '800 60px sans-serif', color: '#3d4b8c', scale: 0.8 });
+  zzz.visible = false;
+  zzz.position.set(-0.6, 1.0, 0);
+  root.add(zzz);
+  return { root, body, head, eyes, ears, legs, tail, tip, label, zzz };
+}
+
+/**
+ * O Gato anda por uma volta de pontos {p:[x,y,z], stay, pose, yaw?}: dorme no sofá e no pufe, toma sol no tapete,
+ * pede petisco na geladeira. y > 0 = em cima de um móvel (ele pula). step.cuddle(true) = vai para o sofá e fica.
+ * Devolve a posição; step.state() diz 'walk' | 'sit' | 'sleep' | 'sun' | 'groom'.
+ */
+export function createCatWalker(cat, nodes, { onArrive = null, sofaIndex = 0 } = {}) {
+  const pts = nodes.map(n => ({ ...n, v: new THREE.Vector3(...n.p) }));
+  let index = 0, stay = pts[0].stay || 0, cuddle = false, state = pts[0].pose || 'sit';
+  const pos = pts[0].v.clone();
+  let from = pos.clone();
+  cat.root.position.copy(pos);
+  function step(dt, t, motion) {
+    const node = pts[index];
+    const arrived = pos.distanceTo(node.v) < 0.04;
+    if (arrived) {
+      const hold = cuddle && index === sofaIndex;
+      if (motion && !hold) stay -= dt * (cuddle ? 6 : 1);
+      if (stay <= 0 && !hold) {
+        index = (index + 1) % pts.length;
+        stay = pts[index].stay || 0;
+        from = pos.clone();
+      }
+    }
+    const target = pts[index].v;
+    const flat = new THREE.Vector3(target.x - pos.x, 0, target.z - pos.z);
+    const walking = motion && pos.distanceTo(target) >= 0.04;
+    if (walking) {
+      const seg = Math.hypot(target.x - from.x, target.z - from.z) || 1;
+      const stepLen = Math.min(flat.length(), dt * 1.1);
+      if (flat.length() > 1e-6) pos.add(flat.normalize().multiplyScalar(stepLen));
+      const done = 1 - Math.hypot(target.x - pos.x, target.z - pos.z) / seg;
+      // pulo: sobe/desce para o móvel com um arco
+      pos.y = from.y + (target.y - from.y) * done + (target.y !== from.y ? Math.sin(Math.PI * done) * 0.45 : 0);
+      if (Math.hypot(target.x - pos.x, target.z - pos.z) < 1e-3) pos.y = target.y;
+      if (Math.hypot(target.x - pos.x, target.z - pos.z) > 0.02) {
+        const yaw = Math.atan2(target.x - pos.x, target.z - pos.z);
+        cat.root.rotation.y += shortest(yaw - cat.root.rotation.y) * Math.min(1, dt * 8);
+      }
+      if (pos.distanceTo(target) < 0.04) { pos.copy(target); onArrive?.(pts[index], index); } // assenta no lugar (sem flutuar)
+    } else if (pts[index].yaw != null) {
+      cat.root.rotation.y += shortest(pts[index].yaw - cat.root.rotation.y) * Math.min(1, dt * 3);
+    }
+    cat.root.position.copy(pos);
+    state = walking ? 'walk' : (cuddle && index === sofaIndex ? 'sleep' : pts[index].pose || 'sit');
+    catPose(cat, state, t, motion);
+    return pos;
+  }
+  step.state = () => state;
+  step.cuddle = on => { cuddle = !!on; };
+  return step;
+}
+
+function catPose(cat, state, t, motion) {
+  const m = motion ? 1 : 0;
+  const lying = state === 'sleep' || state === 'sun';
+  const sitting = state === 'sit' || state === 'groom';
+  // deitado: o corpo desce até o chão (as patas somem embaixo dele / do estofado)
+  cat.body.position.y = lying ? -0.26 + Math.sin(t * 1.4) * 0.006 * m : state === 'walk' ? Math.abs(Math.sin(t * 9)) * 0.025 * m : 0;
+  cat.body.rotation.x = sitting ? -0.42 : 0;
+  cat.body.position.z = sitting ? -0.08 : 0;
+  const swing = state === 'walk' ? Math.sin(t * 9) * 0.55 * m : 0;
+  cat.legs.forEach((leg, i) => {
+    leg.rotation.x = state === 'walk' ? (i === 0 || i === 3 ? swing : -swing) : sitting && i >= 2 ? 1.25 : sitting ? 0.42 : 0;
+  });
+  if (state === 'groom') cat.legs[0].rotation.x = -0.9 + Math.sin(t * 5) * 0.2 * m; // lambe a patinha
+  // cabeça: dormindo encosta, lambendo abaixa, sentado olha em volta
+  cat.head.rotation.x = state === 'sleep' ? 0.35 : state === 'groom' ? 0.45 + Math.sin(t * 5) * 0.12 * m : sitting ? 0.42 : 0;
+  cat.head.rotation.y = state === 'sleep' ? 0.5 : sitting && state !== 'groom' ? Math.sin(t * 0.6) * 0.5 * m : 0;
+  cat.head.position.y = lying ? 0.5 : 0.62;
+  cat.eyes.forEach(e => { e.scale.y = state === 'sleep' ? 0.18 : state === 'sun' ? 0.45 : 1; });
+  cat.ears.forEach((ear, i) => { ear.rotation.z = (i ? -1 : 1) * (state === 'walk' ? 0.05 : Math.max(0, Math.sin(t * 2.3 + i)) > 0.97 ? 0.3 : 0); });
+  // rabo: em pé andando, enrolado deitado, balançando a ponta sentado
+  cat.tail.rotation.x = state === 'walk' ? 1.25 : lying ? 0 : 0.15;
+  cat.tail.rotation.y = lying ? 1.1 : sitting ? 0.9 : Math.sin(t * 2) * 0.15 * m;
+  cat.tip.rotation.x = state === 'walk' ? -0.9 : 0;
+  cat.tip.rotation.y = lying ? 1.0 : sitting ? 0.6 + Math.sin(t * 3) * 0.35 * m : 0;
+  cat.zzz.visible = state === 'sleep';
+  if (cat.zzz.visible) cat.zzz.position.y = 0.95 + Math.sin(t * 1.5) * 0.08 * m;
+  cat.label.position.y = (lying ? 1.0 : 1.35) + Math.sin(t * 2) * 0.03 * m;
+}
+
 function shortest(a) {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }

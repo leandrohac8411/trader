@@ -7,6 +7,7 @@ export const FICHAS = {
   trader: { emoji: '🎮', title: 'o trader', traits: [['Superpoder', 'entra no candle certo'], ['Ponto fraco', 'videogame no lounge'], ['Mantra', 'stop é custo, não derrota']] },
   scientist: { emoji: '🧪', title: 'a cientista', traits: [['Superpoder', 'mil velas em segundos'], ['Ponto fraco', 'amostra pequena tira o sono'], ['Mantra', 'backtest não é promessa'], ['Escola', 'dá aula para quinze alunos-estratégia']] },
   auditor: { emoji: '🔎', title: 'o auditor', traits: [['Superpoder', 'acha o erro no log'], ['Ponto fraco', 'não confia em print'], ['Mantra', 'local não é reconciliado']] },
+  cat: { emoji: '🐱', name: 'Gato', title: 'o dono do sofá', color: '#a3a9b0', traits: [['Pagamento', 'sachê de salmão'], ['Especialidade', 'dormir no lugar mais quentinho'], ['Ponto fraco', 'o Duke']] },
   dog: { emoji: '🐶', name: 'Duke', title: 'o segurança', color: '#e9c98c', traits: [['Pagamento', 'petiscos'], ['Especialidade', 'guardar mesa travada'], ['Ponto fraco', 'soneca no serviço']] },
 };
 
@@ -39,9 +40,10 @@ export function liveStat(id, s) {
     const alerts = (s.events || []).filter(e => e.source === 'bot' && ['error', 'blocked'].includes(e.type)).length;
     return `${alerts} alerta(s) nos últimos eventos do bot`;
   }
+  if (id === 'cat') return mood?.cooldown ? 'Ronronando no sofá com o Lucas' : 'Cochilando pelo escritório';
   if (id === 'dog') return mood?.cooldown ? 'De guarda na mesa do Lucas' : 'Patrulhando os corredores';
   return '';
 }
 
 // Which character each camera "belongs" to, for the on-screen ficha overlay.
-export const CAMERA_FICHA = { cam03: 'ceo', cam04: 'risk', cam05: 'trader', cam06: 'analyst', cam07: 'dog', cam08: 'scientist', cam10: 'scientist' };
+export const CAMERA_FICHA = { cam03: 'ceo', cam04: 'risk', cam05: 'trader', cam06: 'analyst', cam07: 'dog', cam08: 'scientist', cam10: 'scientist', cam12: 'cat' };

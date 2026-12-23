@@ -127,7 +127,8 @@ export function verdict(mc, hist) {
   const histLoses = h ? h.expectancyR < 0 : null;
   const ok = !(mcLoses && (histLoses === null || histLoses));
   const fmt = (r) => `${r > 0 ? "+" : ""}${r.toFixed(2).replace(".", ",")} R`;
-  const sim = `simulação: alvo antes do stop em ${String(mc.targetFirstPct ?? 0).replace(".", ",")}% (empate ${String(mc.breakEvenPct).replace(".", ",")}%), ${fmt(mc.expectancyR)}/trade`;
+  // testado em 3 anos (23/12/2026): este número acompanha a tendência recente e não separa trade bom de ruim
+  const sim = `se as últimas semanas se repetissem: alvo antes do stop em ${String(mc.targetFirstPct ?? 0).replace(".", ",")}% (empate ${String(mc.breakEvenPct).replace(".", ",")}%), ${fmt(mc.expectancyR)}/trade (reflete a tendência recente, não é previsão)`;
   const real = h ? `histórico: ${h.n} trades (${h.scope}), ${fmt(h.expectancyR)}/trade` : "histórico: poucos trades para concluir";
   return { ok, available: true, mcExpectancyR: mc.expectancyR, histExpectancyR: h?.expectancyR ?? null, histN: h?.n ?? 0, text: `${sim} · ${real}` };
 }

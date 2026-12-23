@@ -47,7 +47,7 @@ export function reviewProposal({ proposal: p, cfg, openCount = 0, symbolBusy = f
   add("symbol", "Sem posição no mesmo ativo", !symbolBusy, symbolBusy ? `já há posição em ${p.symbol}` : "livre");
 
   // Máquina do Tempo (timemachine.js): só entra na conta quando o bot a rodou para esta proposta.
-  if (p.timeMachine) add("timemachine", "Máquina do Tempo não prevê perda", p.timeMachine.ok, p.timeMachine.text);
+  if (p.timeMachine) add("timemachine", "Passa na Máquina do Tempo", p.timeMachine.ok, p.timeMachine.text);
 
   const failed = checks.find((c) => !c.ok);
   return { approved: !failed, reason: failed ? `${failed.label}: ${failed.detail}` : null, failedId: failed?.id ?? null, checks };

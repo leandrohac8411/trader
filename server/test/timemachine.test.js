@@ -54,7 +54,7 @@ test("verdict: barra só quando simulação e histórico concordam que perde", (
   assert.equal(verdict(mcWin, h(-0.3)).ok, true);
   assert.equal(verdict(mcLose, h(-0.5, 3)).ok, false); // histórico curto não contesta
   assert.equal(verdict(null, null).ok, true); // sem dados não barra
-  assert.match(verdict(mcLose, h(-0.1)).text, /simulação: alvo antes do stop em 30% \(empate 40%\), -0,20 R\/trade · histórico: 20 trades/);
+  assert.match(verdict(mcLose, h(-0.1)).text, /se as últimas semanas se repetissem: alvo antes do stop em 30% \(empate 40%\), -0,20 R\/trade \(reflete a tendência recente, não é previsão\) · histórico: 20 trades/);
 });
 
 test("history: roda a mesma regra do bot nas velas passadas", () => {
